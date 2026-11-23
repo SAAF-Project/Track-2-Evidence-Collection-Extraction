@@ -5,7 +5,7 @@ Pipeline: one PDF + one question → one structured ComplianceVerdict.
 Usage (from the repo root):
 
     export ANTHROPIC_API_KEY=sk-...
-    python tools/scripts/compliance_qa.py path/to/policy.pdf \
+    python compliance_qa.py path/to/policy.pdf \
       "Wordt MFA afgedwongen voor alle gebruikers?"
 
 The Streamlit UI (`compliance_qa_app.py`) wraps the same functions.
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from datetime import datetime, timezone
@@ -40,7 +41,7 @@ class EvidenceQuote(BaseModel):
     # page=0 is reserved for auditor-provided context (see SYSTEM_PROMPT)
     page: int = Field(ge=0)
     section: str | None = None
-    verified: bool = True  # False when quote did not match source even after normalisation
+    verified: bool = False  # Set only by the local substring check; not page/source identity verification.
 
 
 class GIASReasoning(BaseModel):
@@ -255,10 +256,14 @@ def ask(
     (e.g. "I also have a procedure document that says X"). When provided, the
     model treats it as authoritative alongside the PDF text.
     """
+    if not isinstance(document_text, str) or not document_text.strip():
+        raise ValueError("Document text is required; no assessment was performed")
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("A non-empty question is required")
     if client is None:
         from anthropic import Anthropic  # local import
 
-        client = Anthropic()
+        client = Anthropic(max_retries=0, timeout=60.0)
 
     extra_block = ""
     if additional_context and additional_context.strip():
@@ -292,6 +297,10 @@ def ask(
         messages=[{"role": "user", "content": user_message}],
     )
 
+    if getattr(response, 'stop_reason', None) != 'end_turn':
+        raise ValueError("Model response did not complete; no verdict accepted")
+    if not response.content or not isinstance(getattr(response.content[0], 'text', None), str):
+        raise ValueError("Model returned no text verdict")
     raw = response.content[0].text.strip()
     # Tolerate markdown fencing even though the prompt forbids it
     if raw.startswith("```"):
@@ -301,29 +310,58 @@ def ask(
             raw = raw[:-3]
 
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Model returned non-JSON output:\n{raw[:500]}") from e
+        data = json.loads(raw, object_pairs_hook=_unique_json_object,
+                          parse_constant=_reject_json_constant, parse_float=_finite_json_float)
+    except ValueError:
+        raise ValueError("Model returned invalid or ambiguous JSON; no verdict accepted") from None
+    if not isinstance(data, dict):
+        raise ValueError("Model verdict must be a JSON object")
 
-    data.setdefault("question", question)
-    data["document"] = document_name or data.get("document")
+    # Model output can propose findings; it cannot impersonate a human decision,
+    # a source filename, question, session, execution stage or caller context.
+    proposal_fields = {'status', 'confidence', 'confidence_reasoning',
+                       'information_needed', 'evidence', 'reasoning_trail', 'ai_reasoning'}
+    data = {key: value for key, value in data.items() if key in proposal_fields}
+    data['question'] = question
+    data['document'] = document_name
+    data['documents'] = [document_name] if document_name else []
     data["model"] = model
     data["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    if additional_context:
+    if additional_context and additional_context.strip():
         data["auditor_additional_info"] = additional_context.strip()
         data["reevaluated"] = True
+        data['log_stage'] = 'reevaluated_ai'
 
     try:
         verdict = ComplianceVerdict.model_validate(data)
-    except ValidationError as e:  # surface schema drift clearly
-        raise ValueError(f"Verdict did not match schema:\n{e}\n\nRaw:\n{raw}") from e
+    except ValidationError:  # Do not echo policy text or model output in errors.
+        raise ValueError("Verdict did not match schema; no verdict accepted") from None
 
     # Hallucination guard: every evidence quote MUST be a substring of the source
     # (document OR additional_context when supplied)
-    allowed_sources = document_text + "\n" + (additional_context or "")
-    _validate_evidence(verdict, allowed_sources)
+    _validate_evidence(verdict, document_text, additional_context)
 
     return verdict
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON property')
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value):
+    raise ValueError('non-finite JSON constant')
+
+
+def _finite_json_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError('non-finite JSON number')
+    return number
 
 
 def _normalise(s: str) -> str:
@@ -349,7 +387,7 @@ def _normalise(s: str) -> str:
     return s
 
 
-def _validate_evidence(verdict: ComplianceVerdict, document_text: str) -> None:
+def _validate_evidence(verdict: ComplianceVerdict, document_text: str, additional_context: str | None = None) -> None:
     """Soft-flag any evidence quote that is not a substring of the source.
 
     Two-pass check:
@@ -360,12 +398,16 @@ def _validate_evidence(verdict: ComplianceVerdict, document_text: str) -> None:
     Nothing raises. Auditors get to see all returned quotes and judge for
     themselves which ones look reliable. The UI highlights unverified items.
     """
-    doc_norm = _normalise(document_text)
+    sources = [document_text, additional_context or '']
+    normalised_sources = [_normalise(source) for source in sources]
     for q in verdict.evidence:
-        if q.exact_quote in document_text:
+        if not _normalise(q.exact_quote):
+            q.verified = False
+            continue
+        if any(q.exact_quote in source for source in sources):
             q.verified = True
             continue
-        if _normalise(q.exact_quote) in doc_norm:
+        if any(_normalise(q.exact_quote) in source for source in normalised_sources):
             q.verified = True
             continue
         q.verified = False
@@ -373,28 +415,31 @@ def _validate_evidence(verdict: ComplianceVerdict, document_text: str) -> None:
 
 # --- Audit log ---------------------------------------------------------------
 
-# External, outside any git repo. File is chmod 444 (read-only) after every
-# append; we briefly flip to 600 to append, then back to 444.
+# External by default. Owner-only read permission after each append is not an
+# immutable audit trail: the owning process can change permissions and content.
 DEFAULT_LOG_PATH = Path.home() / "saaf-audit-log" / "audit-log.jsonl"
 
 
 def append_to_log(verdict: ComplianceVerdict, log_path: Path | None = None) -> Path:
-    """Append verdict to an external read-only JSONL audit log.
+    """Append verdict to an owner-readable JSONL log, not immutable evidence.
 
     Returns the absolute log path used.
     """
     log_path = Path(log_path) if log_path else DEFAULT_LOG_PATH
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if log_path.is_symlink():
+        raise ValueError('Audit log must not be a symlink')
 
     # Briefly make writable so we can append (no-op if file doesn't exist yet)
     if log_path.exists():
         os.chmod(log_path, 0o600)
 
-    with log_path.open("a", encoding="utf-8") as f:
-        f.write(verdict.model_dump_json() + "\n")
-
-    # Lock back to read-only after the append
-    os.chmod(log_path, 0o444)
+    descriptor = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, 'a', encoding='utf-8') as f:
+        try:
+            f.write(verdict.model_dump_json() + '\n')
+        finally:
+            os.fchmod(f.fileno(), 0o400)
     return log_path
 
 

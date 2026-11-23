@@ -3,7 +3,7 @@
 Run from the repo root:
 
     pip install pydantic pytest
-    pytest tools/scripts/tests/test_compliance_qa.py -v
+    python -m pytest tests/ -v
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-# Make tools/scripts importable when running pytest from the repo root
+# Make the backend importable when running pytest from the repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from compliance_qa import ComplianceVerdict, append_to_log, ask  # noqa: E402
@@ -35,7 +35,7 @@ class FakeClient:
 
     def _create(self, **kwargs):
         self.last_kwargs = kwargs
-        return SimpleNamespace(content=[SimpleNamespace(text=self._payload)])
+        return SimpleNamespace(content=[SimpleNamespace(text=self._payload)], stop_reason='end_turn')
 
 
 # --- Shared fixtures ---------------------------------------------------------
@@ -237,7 +237,7 @@ def test_ask_uses_prompt_cache_on_system_prompt():
 
 
 def test_append_to_log_writes_read_only_file(tmp_path):
-    """Log file is 0o444 after writing, and can still be appended to."""
+    """Log file is 0o400 after writing, and can still be appended to."""
     log_path = tmp_path / "audit.jsonl"
 
     v1 = ComplianceVerdict(
@@ -258,11 +258,11 @@ def test_append_to_log_writes_read_only_file(tmp_path):
 
     append_to_log(v1, log_path)
     mode1 = os.stat(log_path).st_mode & 0o777
-    assert mode1 == 0o444, f"expected 0o444 after first write, got {oct(mode1)}"
+    assert mode1 == 0o400, f"expected 0o400 after first write, got {oct(mode1)}"
 
     append_to_log(v2, log_path)  # must still work despite read-only
     mode2 = os.stat(log_path).st_mode & 0o777
-    assert mode2 == 0o444
+    assert mode2 == 0o400
 
     lines = log_path.read_text().strip().splitlines()
     assert len(lines) == 2

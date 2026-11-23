@@ -1,0 +1,4 @@
+# Small offline CI environment: real Pydantic/PDF parser, no provider or web SDK.
+pydantic==2.14.3
+pdfplumber==0.11.11
+pytest==8.4.2
