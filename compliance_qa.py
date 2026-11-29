@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -232,7 +233,18 @@ def extract_pdf_text(pdf_path: Path) -> str:
         for i, page in enumerate(pdf.pages, 1):
             text = page.extract_text() or ""
             parts.append(f"[Page {i}]\n{text}")
-    return "\n\n".join(parts)
+    result = "\n\n".join(parts)
+    if not _has_source_text(result):
+        raise ValueError("PDF contains no readable text; no assessment was performed")
+    return result
+
+
+def _has_source_text(text: object) -> bool:
+    """Generated page labels are structure, not evidence from the document."""
+    if not isinstance(text, str):
+        return False
+    content = re.sub(r"(?mi)^[ \t]*\[Page[ \t]+[0-9]+\][ \t]*\r?$", "", text)
+    return bool(content.strip())
 
 
 # --- Core ask() --------------------------------------------------------------
@@ -256,7 +268,7 @@ def ask(
     (e.g. "I also have a procedure document that says X"). When provided, the
     model treats it as authoritative alongside the PDF text.
     """
-    if not isinstance(document_text, str) or not document_text.strip():
+    if not _has_source_text(document_text):
         raise ValueError("Document text is required; no assessment was performed")
     if not isinstance(question, str) or not question.strip():
         raise ValueError("A non-empty question is required")
@@ -299,15 +311,20 @@ def ask(
 
     if getattr(response, 'stop_reason', None) != 'end_turn':
         raise ValueError("Model response did not complete; no verdict accepted")
-    if not response.content or not isinstance(getattr(response.content[0], 'text', None), str):
+    blocks = getattr(response, "content", None)
+    if not isinstance(blocks, list) or not blocks:
         raise ValueError("Model returned no text verdict")
-    raw = response.content[0].text.strip()
-    # Tolerate markdown fencing even though the prompt forbids it
+    if any(getattr(block, "type", None) != "text" or not isinstance(getattr(block, "text", None), str)
+           for block in blocks):
+        raise ValueError("Model returned non-text content; no verdict accepted")
+    raw = "".join(block.text for block in blocks).strip()
+    # Preserve one complete Markdown fence for existing callers, never discard
+    # later content, another verdict or a mismatched/incomplete fence.
     if raw.startswith("```"):
-        raw = raw.strip("`")
-        raw = raw.split("\n", 1)[1] if "\n" in raw else raw
-        if raw.endswith("```"):
-            raw = raw[:-3]
+        fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", raw, flags=re.DOTALL | re.IGNORECASE)
+        if fence is None:
+            raise ValueError("Model returned invalid or ambiguous JSON; no verdict accepted")
+        raw = fence.group(1).strip()
 
     try:
         data = json.loads(raw, object_pairs_hook=_unique_json_object,

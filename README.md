@@ -20,7 +20,7 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
   independent validation of the standard or proof of compliance.
 - The model can propose assessment fields. Question, document names, execution
   stage, human judgement, override and session metadata come from the application,
-  never from the model response. Empty input is rejected before a provider call.
+  never from the model response. Empty input and source text containing only generated page labels are rejected before a provider call. A PDF with no extracted text is refused; no OCR is inferred.
 - `verified` means a non-empty quote occurs in source text after normalization.
   It does **not** verify the cited page, identify a document within a combined
   upload, establish factual truth or prove operating effectiveness. Unmatched
@@ -32,11 +32,13 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
 - The default model remains `claude-sonnet-4-5`. The live client has a 60-second
   timeout and disables SDK retries; there is no fallback provider. Model errors,
   incomplete responses and ambiguous/invalid JSON do not produce an accepted
-  verdict. Errors do not echo raw model output.
+  verdict. All content blocks must be typed text and participate in the same JSON
+  parse; a valid first block cannot hide another verdict or tool content. Errors do not echo raw model output.
 
 ## Reproducible offline tests
 
-Python 3.12 is the tested interpreter. All tests use injected fake clients; one
+Python 3.12 is the tested interpreter. The suite contains 57 tests (all 37 prior
+cases retained, plus complete-response and empty-PDF regressions). All tests use injected fake clients; one
 creates a tiny synthetic PDF and exercises the actual pdfplumber parser. No API
 key, real document or paid request is used.
 
@@ -97,3 +99,16 @@ retry reconciliation, tenant isolation and evaluated model/injection resilience.
 See [agent.yaml](agent.yaml) for the descriptive mandate (`confirmed: false`).
 No licence file or accepted maintainer is present; the former README reference to
 a parent/community licence does not by itself establish rights for this repo.
+
+## Contribution and recovery note
+
+Thank you for your contribution. In preparation for the SAAF symposium on
+8 December 2026, this follow-up preserves the existing implementation and commits
+in [PR #3](https://github.com/SAAF-Project/Track-2-Evidence-Collection-Extraction/pull/3).
+It was prepared without prior individual coordination. It repairs first-block-only
+model parsing and empty-PDF/page-label input acceptance. The provider/model, caller
+metadata contract and human-review boundary remain unchanged. Synthetic tests
+include real generated PDFs and injected model responses, with no live provider.
+A complete verified Git bundle and restored clone are kept privately. Validation
+and rollback are recorded in the PR; revert the follow-up commit or review a
+first-parent merge revert against later work, without rewriting history.

@@ -35,7 +35,7 @@ class FakeClient:
 
     def _create(self, **kwargs):
         self.last_kwargs = kwargs
-        return SimpleNamespace(content=[SimpleNamespace(text=self._payload)], stop_reason='end_turn')
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=self._payload)], stop_reason='end_turn')
 
 
 # --- Shared fixtures ---------------------------------------------------------

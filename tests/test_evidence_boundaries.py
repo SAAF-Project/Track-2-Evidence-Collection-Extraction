@@ -19,7 +19,7 @@ class Client:
 
     def create(self, **kwargs):
         self.calls += 1
-        return SimpleNamespace(content=[SimpleNamespace(text=self.raw)], stop_reason=self.stop)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=self.raw)], stop_reason=self.stop)
 
 
 def proposal(**values):
