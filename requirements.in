@@ -1,0 +1,8 @@
+# Runtime direct dependencies; resolve and review requirements.txt on Python 3.12.
+anthropic==1.15.0
+pydantic==2.14.3
+pdfplumber==0.11.11
+streamlit==1.67.0
+# Streamlit's Linux-only transitive watcher is explicit so a macOS-resolved lock
+# also satisfies Linux --require-hashes installs; it performs no watch on import.
+watchdog==7.1.1
