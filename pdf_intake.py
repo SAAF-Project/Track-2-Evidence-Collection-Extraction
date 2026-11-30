@@ -16,9 +16,6 @@ class _TextInspection(PDFDevice):
         super().__init__(rsrcmgr)
         self.has_text = False
 
-    def render_image(self, name, stream):
-        raise UnsupportedPageContent("an image or scanned content")
-
     def paint_path(self, graphicstate, stroke, fill, evenodd, path):
         if not path:
             return
@@ -65,6 +62,11 @@ class _TextInterpreter(PDFPageInterpreter):
             # visible content that the layout extractor does not represent.
             raise UnsupportedPageContent("an image or unsupported drawing object")
         super().do_Do(name)
+
+    def do_EI(self, image):
+        # The layout interpreter accepts only some inline-image key spellings.
+        # The parsed inline image itself is enough to stop text-only ingestion.
+        raise UnsupportedPageContent("an inline image")
 
     def do_Tf(self, fontid, fontsize):
         if literal_name(fontid) not in self.fontmap:

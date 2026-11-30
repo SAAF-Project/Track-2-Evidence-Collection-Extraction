@@ -41,6 +41,9 @@ def intake_pdf(variant: str) -> bytes:
         "vector-content": [opener + b" 40 65 90 40 re f"],
         "invisible-text": [opener + b" BT /F1 12 Tf 3 Tr 40 100 Td (Control B) Tj ET"],
         "inline-image": [opener + b" q 90 0 0 40 40 65 cm BI /W 2 /H 2 /BPC 8 /CS /G ID \x00\xff\xff\x00\nEI Q"],
+        "inline-image-full-keys": [opener + b" q 90 0 0 40 40 65 cm"
+                                   b" BI /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray"
+                                   b" ID \x00\xff\xff\x00\nEI Q"],
         "unknown-xobject": [opener + b" /Missing Do"],
         "missing-font": [opener, b"BT /Missing 12 Tf 40 150 Td (Control B) Tj ET"],
     }

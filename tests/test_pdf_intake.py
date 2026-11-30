@@ -16,6 +16,7 @@ from synthetic_pdf import intake_pdf
     ("vector-content", 1),
     ("invisible-text", 1),
     ("inline-image", 1),
+    ("inline-image-full-keys", 1),
     ("unknown-xobject", 1),
     ("missing-font", 2),
 ])
@@ -37,7 +38,7 @@ def test_digital_text_keeps_legible_pages_and_numbering(variant):
     assert result == expected
 
 
-@pytest.mark.parametrize("variant", ["image", "image-page", "pattern", "missing-font", "invalid"])
+@pytest.mark.parametrize("variant", ["image", "image-page", "inline-image-full-keys", "pattern", "missing-font", "invalid"])
 def test_cli_stops_before_model_or_audit_write(variant, tmp_path, monkeypatch, capsys):
     pdf = tmp_path / "source.pdf"
     pdf.write_bytes(b"Unreadable PDF" if variant == "invalid" else intake_pdf(variant))
