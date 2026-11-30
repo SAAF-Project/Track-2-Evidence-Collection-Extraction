@@ -215,13 +215,17 @@ Do not shorten, paraphrase, or translate quotes.
 # --- PDF handling ------------------------------------------------------------
 
 
-def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
-    """Return full document text with [Page N] markers. Digital PDFs only.
+class PDFIntakeError(ValueError):
+    """The supplied PDF cannot be read within the supported evidence profile."""
 
-    Scanned PDFs are handled by the Vision fallback in a later iteration.
-    """
+
+def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
+    """Return body text and original page markers for text-only PDFs."""
     try:
         import pdfplumber  # local import so tests can run without the dep
+        from pdfminer.pdfexceptions import PDFException
+        from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
+        from pdf_intake import UnsupportedPageContent, verify_page_painting
     except ImportError as e:  # pragma: no cover
         raise RuntimeError(
             "pdfplumber is required for PDF ingestion — install it with "
@@ -229,13 +233,31 @@ def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
         ) from e
 
     parts: list[str] = []
-    with pdfplumber.open(pdf_path) as pdf:
-        for i, page in enumerate(pdf.pages, 1):
-            text = page.extract_text() or ""
-            parts.append(f"[Page {i}]\n{text}")
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            if not pdf.doc.is_extractable:
+                raise PDFIntakeError("PDF does not allow text extraction. No assessment was performed.")
+            for i, page in enumerate(pdf.pages, 1):
+                try:
+                    drawn_text = verify_page_painting(page.page_obj, pdf.rsrcmgr)
+                    text = page.extract_text() or ""
+                    if ((drawn_text and not page.chars)
+                            or any(char["text"].startswith("(cid:") or "\ufffd" in char["text"]
+                                   for char in page.chars)):
+                        raise UnsupportedPageContent("unreadable text")
+                except UnsupportedPageContent as exc:
+                    raise PDFIntakeError(
+                        f"PDF page {i} contains {exc}. "
+                        "Use a text-only PDF. No assessment was performed."
+                    ) from exc
+                parts.append(f"[Page {i}]\n{text}")
+    except PDFIntakeError:
+        raise
+    except (OSError, ValueError, PDFException, MalformedPDFException, PdfminerException) as exc:
+        raise PDFIntakeError("PDF could not be read. No assessment was performed.") from exc
     result = "\n\n".join(parts)
     if not _has_source_text(result):
-        raise ValueError("PDF contains no readable text; no assessment was performed")
+        raise PDFIntakeError("PDF contains no readable text. No assessment was performed.")
     return result
 
 
@@ -484,7 +506,11 @@ def _cli(argv: list[str] | None = None) -> int:
         print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
         return 2
 
-    document_text = extract_pdf_text(args.pdf)
+    try:
+        document_text = extract_pdf_text(args.pdf)
+    except PDFIntakeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     verdict = ask(document_text, args.question, model=args.model, document_name=args.pdf.name)
     append_to_log(verdict, args.log)
 
