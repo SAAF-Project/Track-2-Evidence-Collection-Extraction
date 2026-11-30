@@ -40,7 +40,9 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
 Python 3.12 is the tested interpreter. The suite contains 57 tests (all 37 prior
 cases retained, plus complete-response and empty-PDF regressions). All tests use injected fake clients; one
 creates a tiny synthetic PDF and exercises the actual pdfplumber parser. No API
-key, real document or paid request is used.
+key, real document or paid request is used. The runtime CI job also exercises
+the actual Streamlit form with generated PDFs. It checks same-name replacements,
+removal, unreadable selections and in-memory processing.
 
 ```bash
 python3.12 -m venv .venv
@@ -73,6 +75,11 @@ python -m streamlit run compliance_qa_app.py --server.address 127.0.0.1
 # Backend CLI (requires separately configured ANTHROPIC_API_KEY):
 python compliance_qa.py path/to/synthetic.pdf 'Does the policy require MFA?'
 ```
+
+The upload form reads PDFs in memory. Changing the selected documents, including
+a same-name replacement with different bytes, clears the previous assessment
+and its review fields. Removing all files or selecting an unreadable primary
+document disables assessment until a readable selection is available.
 
 The UI is a local prototype, not an approved hosted service. Accept/Override
 buttons record an operator choice but do not authenticate or authorize a reviewer.
