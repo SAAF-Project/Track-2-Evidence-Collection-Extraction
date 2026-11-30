@@ -13,7 +13,11 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
 ## Input, output and processing
 
 - Input: digital PDF text, one non-empty question, optional auditor context and a
-  caller-supplied source name. Scanned-image OCR is not implemented.
+  caller-supplied source name. The supported profile is readable page text with
+  optional blank pages. If a page paints images, vector graphics or patterns,
+  uses unsupported appearance features, or has unreadable text, the document
+  is refused before a model call or assessment log. Unused drawing resources
+  do not trigger refusal. Scanned-image OCR is not implemented.
 - Output: `ComplianceVerdict` with Dutch status values (`Voldaan`, `Niet voldaan`,
   `Niet van toepassing`, `Geen antwoord`), confidence, draft reasoning and quotes.
   The retained prompt's GIAS terminology describes its intended method; it is not
@@ -35,14 +39,22 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
   verdict. All content blocks must be typed text and participate in the same JSON
   parse; a valid first block cannot hide another verdict or tool content. Errors do not echo raw model output.
 
+The CLI reports an unsupported input on stderr and exits with code 2. In the
+Streamlit form, every selected PDF must pass the same check before an initial
+assessment or a reassessment with supplemental files. Supply an independently
+checked text-only copy when a policy uses scanned pages, image logos, painted
+rules, form appearances or other unsupported graphics. The check bounds the
+supported content. It does not establish visual fidelity, validate all PDF
+encodings or compare the extracted words against a separate rendering.
+
 ## Reproducible offline tests
 
-Python 3.12 is the tested interpreter. The suite contains 57 tests (all 37 prior
-cases retained, plus complete-response and empty-PDF regressions). All tests use injected fake clients; one
-creates a tiny synthetic PDF and exercises the actual pdfplumber parser. No API
-key, real document or paid request is used. The runtime CI job also exercises
-the actual Streamlit form with generated PDFs. It checks same-name replacements,
-removal, unreadable selections and in-memory processing.
+Python 3.12 is the tested interpreter. The backend suite retains the existing
+57 cases and adds generated digital and mixed-content PDFs. The actual PDF
+parser, ordinary CLI and Streamlit form are exercised with synthetic sources.
+Cases cover blank page numbering, painted versus unused resources, source
+replacement, a mixed selection and supplemental uploads. Model calls are
+replaced with local stand-ins. No real document, key or paid request is used.
 
 ```bash
 python3.12 -m venv .venv
