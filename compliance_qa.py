@@ -20,6 +20,7 @@ import os
 import re
 import sys
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO, Literal
 
@@ -496,6 +497,8 @@ def _cli(argv: list[str] | None = None) -> int:
         default=DEFAULT_LOG_PATH,
         help="JSONL audit log path",
     )
+    parser.add_argument("--bound-export", type=Path,
+                        help="Write a new owner-only ZIP with a receipt for the exact PDF and verdict bytes")
     args = parser.parse_args(argv)
 
     if not args.pdf.exists():
@@ -506,15 +509,31 @@ def _cli(argv: list[str] | None = None) -> int:
         print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
         return 2
 
+    if args.bound_export is not None and (
+            not args.bound_export.parent.is_dir() or args.bound_export.exists()
+            or args.bound_export.is_symlink() or args.bound_export.resolve() == args.log.resolve()):
+        print("Bound export needs a new path distinct from the audit log.", file=sys.stderr)
+        return 2
+
     try:
-        document_text = extract_pdf_text(args.pdf)
-    except PDFIntakeError as exc:
+        pdf_bytes = args.pdf.read_bytes() if args.bound_export is not None else None
+        document_text = extract_pdf_text(BytesIO(pdf_bytes) if pdf_bytes is not None else args.pdf)
+    except (PDFIntakeError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     verdict = ask(document_text, args.question, model=args.model, document_name=args.pdf.name)
     append_to_log(verdict, args.log)
 
-    print(verdict.model_dump_json(indent=2))
+    raw = verdict.model_dump_json(indent=2) + '\n'
+    if pdf_bytes is not None:
+        from bound_export import BoundExportError, write_bound_export
+
+        try:
+            write_bound_export(args.bound_export, pdf_bytes, args.pdf.name, raw.encode('utf-8'))
+        except (BoundExportError, OSError):
+            print("Verdict already logged; the bound export could not be written.", file=sys.stderr)
+            return 2
+    print(raw, end='')
     return 0
 
 
