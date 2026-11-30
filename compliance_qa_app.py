@@ -8,10 +8,11 @@ Run from the repo root:
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
+from hashlib import sha256
+from io import BytesIO
 
 import streamlit as st
+from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 
 from compliance_qa import (
     DEFAULT_LOG_PATH,
@@ -87,6 +88,7 @@ T = {
         "sb_up_header": "2. Voeg bewijs toe",
         "sb_up_label": "Upload één of meerdere PDF's",
         "sb_reading": "PDF's lezen…",
+        "invalid_pdf": "Een geselecteerde PDF is niet leesbaar. Vervang of verwijder het bestand.",
         "sb_loaded": "{n} bestand(en) geladen · {chars:,} tekens totaal",
         "sb_start": "🤖 Start assessment",
         "running": "Claude beoordeelt het bewijs…",
@@ -168,6 +170,7 @@ T = {
         "sb_up_header": "2. Add evidence",
         "sb_up_label": "Upload one or more PDFs",
         "sb_reading": "Reading PDFs…",
+        "invalid_pdf": "A selected PDF could not be read. Replace or remove the file.",
         "sb_loaded": "{n} file(s) loaded · {chars:,} chars total",
         "sb_start": "🤖 Start assessment",
         "running": "Claude is assessing the evidence…",
@@ -241,7 +244,8 @@ for key, default in {
     "verdict": None,
     "combined_text": None,
     "document_names": [],
-    "uploaded_signature": None,
+    "uploaded_signature": (),
+    "source_revision": 0,
     "last_question": "",
     "additional_info": "",
     "lang": "nl",
@@ -302,10 +306,7 @@ def _combine_docs(files) -> tuple[str, list[str]]:
     chunks: list[str] = []
     names: list[str] = []
     for f in files:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-            tmp.write(f.getbuffer())
-            tmp_path = Path(tmp.name)
-        text = extract_pdf_text(tmp_path)
+        text = extract_pdf_text(BytesIO(f.getvalue()))
         chunks.append(f"=== FILE: {f.name} ===\n{text}")
         names.append(f.name)
     return ("\n\n".join(chunks), names)
@@ -334,16 +335,26 @@ with st.sidebar:
         accept_multiple_files=True,
     )
 
-    sig = tuple((f.name, f.size) for f in uploaded) if uploaded else None
-    if uploaded and sig != st.session_state.uploaded_signature:
-        with st.spinner(t["sb_reading"]):
-            text, names = _combine_docs(uploaded)
-            st.session_state.combined_text = text
-            st.session_state.document_names = names
-            st.session_state.uploaded_signature = sig
-            st.session_state.verdict = None
-            st.session_state.additional_info = ""
-        st.success(t["sb_loaded"].format(n=len(names), chars=len(text)))
+    signature = tuple((f.name, sha256(f.getbuffer()).digest()) for f in (uploaded or []))
+    if signature != st.session_state.uploaded_signature:
+        st.session_state.uploaded_signature = signature
+        st.session_state.source_revision += 1
+        st.session_state.combined_text = None
+        st.session_state.document_names = []
+        st.session_state.verdict = None
+        st.session_state.additional_info = ""
+        if uploaded:
+            with st.spinner(t["sb_reading"]):
+                try:
+                    text, names = _combine_docs(uploaded)
+                except (ValueError, OSError, MalformedPDFException, PdfminerException):
+                    pass  # The whole selection stays unavailable until the files change.
+                else:
+                    st.session_state.combined_text = text
+                    st.session_state.document_names = names
+                    st.success(t["sb_loaded"].format(n=len(names), chars=len(text)))
+    if uploaded and not st.session_state.combined_text:
+        st.error(t["invalid_pdf"])
 
     ask_clicked = st.button(
         t["sb_start"],
@@ -418,7 +429,7 @@ with a1:
         t["add_text_label"],
         value=st.session_state.additional_info,
         height=160,
-        key="additional_info_text_input",
+        key=f"additional_info_text_input_{st.session_state.source_revision}",
         placeholder=t["add_text_placeholder"],
     )
 with a2:
@@ -426,7 +437,7 @@ with a2:
         t["add_files_label"],
         type=["pdf"],
         accept_multiple_files=True,
-        key="extra_files_uploader",
+        key=f"extra_files_uploader_{st.session_state.source_revision}",
     )
 
 if st.button(
@@ -439,7 +450,11 @@ if st.button(
         extra_blocks.append(additional_info_text.strip())
     if extra_files:
         with st.spinner(t["add_reading"]):
-            text, names = _combine_docs(extra_files)
+            try:
+                text, names = _combine_docs(extra_files)
+            except (ValueError, OSError, MalformedPDFException, PdfminerException):
+                st.error(t["invalid_pdf"])
+                st.stop()
             extra_blocks.append(text)
             st.caption(t["add_files_added"].format(names=", ".join(names)))
     additional_context = "\n\n".join(extra_blocks)
@@ -526,7 +541,7 @@ judgement = st.text_area(
     t["final_label"],
     value=verdict.auditor_judgement or "",
     height=160,
-    key="judgement_input",
+    key=f"judgement_input_{st.session_state.source_revision}",
 )
 
 st.markdown(t["action_title"])
@@ -552,7 +567,7 @@ with c_override:
         options=STATUS_OPTIONS,
         format_func=_status_label,
         index=STATUS_OPTIONS.index(verdict.status),
-        key="override_status",
+        key=f"override_status_{st.session_state.source_revision}",
     )
     if st.button(
         t["override_btn"],

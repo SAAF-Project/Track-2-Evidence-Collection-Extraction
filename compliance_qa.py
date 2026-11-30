@@ -21,7 +21,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -215,7 +215,7 @@ Do not shorten, paraphrase, or translate quotes.
 # --- PDF handling ------------------------------------------------------------
 
 
-def extract_pdf_text(pdf_path: Path) -> str:
+def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
     """Return full document text with [Page N] markers. Digital PDFs only.
 
     Scanned PDFs are handled by the Vision fallback in a later iteration.
