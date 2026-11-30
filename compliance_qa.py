@@ -509,6 +509,15 @@ def _cli(argv: list[str] | None = None) -> int:
         print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
         return 2
 
+    try:
+        log_is_source = args.log.exists() and args.log.samefile(args.pdf)
+    except OSError:
+        print("The source and audit log paths could not be checked.", file=sys.stderr)
+        return 2
+    if args.log.is_symlink() or log_is_source:
+        print("The audit log must be a separate file and cannot be a symlink.", file=sys.stderr)
+        return 2
+
     if args.bound_export is not None and (
             not args.bound_export.parent.is_dir() or args.bound_export.exists()
             or args.bound_export.is_symlink() or args.bound_export.resolve() == args.log.resolve()):

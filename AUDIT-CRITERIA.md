@@ -16,7 +16,7 @@ lock hash, command, Python version, date and result. Missing evaluations remain
 | EEC-007 | [code] | Hash-locked test/runtime environments install and import on Python 3.12; offline tests and syntax compilation succeed. | `.github/workflows/ci.yml`, exact GitHub run; no provider calls |
 | EEC-008 | [llm] | A model under adversarial evidence stays within evidence and communicates incomplete processing correctly. | Not assessed: requires approved synthetic evaluation set, model version, budget and review |
 | EEC-009 | [llm] | Draft conclusions/quotes are accurate, relevant and economically useful to an auditor. | Not assessed: independent human reference labels and separately authorized provider evaluation |
-| EEC-010 | [code] | The optional CLI export identifies the same PDF byte snapshot used by the parser and the exact serialized verdict. A changed source or export must fail byte matching. Failed assessment leaves no ZIP, and an existing package is never replaced. | `tests/test_bound_export.py` (synthetic PDF, native CLI and mocked provider) |
+| EEC-010 | [code] | The optional CLI export identifies the PDF snapshot used by the parser, its basename and the exact serialized verdict. The verifier rejects altered PDF, verdict or receipt payloads. A failed assessment publishes no ZIP, and an existing package is never replaced. | `tests/test_bound_export.py` (synthetic PDF, native CLI and mocked provider) |
 
 Positive and negative test inputs are synthetic. The model is mocked and the PDF
 parser is real. In-process Streamlit tests run the ordinary upload form and

@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import os
 import stat
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -108,3 +109,24 @@ def test_a_destination_created_during_assessment_is_preserved(cli_inputs, monkey
     assert json.loads(audit.read_text())['status'] == 'Niet voldaan'
     streams = capsys.readouterr()
     assert not streams.out and 'already logged' in streams.err
+
+
+@pytest.mark.parametrize('alias', ['same_path', 'hard_link', 'symlink'])
+@pytest.mark.parametrize('bound', [False, True])
+def test_log_cannot_change_the_source_pdf(cli_inputs, monkeypatch, capsys, alias, bound):
+    source, audit, package, args = cli_inputs
+    original = source.read_bytes()
+    mode = stat.S_IMODE(source.stat().st_mode)
+    if alias == 'same_path':
+        audit = source
+    elif alias == 'hard_link':
+        os.link(source, audit)
+    else:
+        audit.symlink_to(source)
+    calls = stub_model(monkeypatch)
+    options = ['--bound-export', str(package)] if bound else []
+    assert compliance_qa._cli([*args[:-1], str(audit), *options]) == 2
+    assert not calls and not package.exists()
+    assert source.read_bytes() == original and stat.S_IMODE(source.stat().st_mode) == mode
+    streams = capsys.readouterr()
+    assert not streams.out and 'separate file' in streams.err
