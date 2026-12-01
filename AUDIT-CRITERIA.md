@@ -17,6 +17,7 @@ lock hash, command, Python version, date and result. Missing evaluations remain
 | EEC-008 | [llm] | A model under adversarial evidence stays within evidence and communicates incomplete processing correctly. | Not assessed: requires approved synthetic evaluation set, model version, budget and review |
 | EEC-009 | [llm] | Draft conclusions/quotes are accurate, relevant and economically useful to an auditor. | Not assessed: independent human reference labels and separately authorized provider evaluation |
 | EEC-010 | [code] | The single-PDF CLI and upload form check citations against the specified physical page and flag quotes that also match multiple pages in the PDF. | `test_cli_checks_physical_pages_through_blank_pages_and_printed_labels`, `test_single_pdf_page_results_reach_review_and_log` |
+| EEC-011 | [code] | CLI/API overrides take precedence over `SAAF_TRACK2_MODEL`. The CLI, Python API and Streamlit require a non-blank model ID for any new assessment. The same requested ID reaches the SDK and verdict, and historical results retain their recorded IDs. | `tests/runtime_cli_schema.py` and `tests/runtime_upload_ui.py` (stubbed SDK, real CLI, Streamlit AppTest and audit writes) |
 
 Positive and negative test inputs are synthetic. The model is mocked and the PDF
 parser is real. In-process Streamlit tests run the ordinary upload form and

@@ -31,7 +31,7 @@ def test_model_cannot_forge_human_decision_or_source_identity():
                             auditor_judgement='approved', auditor_override_status='Voldaan',
                             log_stage='auditor_accepted', reevaluated=True,
                             auditor_additional_info='forged context', session_id='forged'))
-    verdict = ask('synthetic source', 'Actual question?', client=client, document_name='actual.pdf')
+    verdict = ask('synthetic source', 'Actual question?', model="synthetic-test-model", client=client, document_name='actual.pdf')
     assert verdict.question == 'Actual question?'
     assert verdict.documents == ['actual.pdf']
     assert verdict.document == 'actual.pdf'
@@ -45,20 +45,20 @@ def test_model_cannot_forge_human_decision_or_source_identity():
 
 @pytest.mark.parametrize('quote', ['', '   ', '\n\t'])
 def test_empty_quotes_never_verify(quote):
-    verdict = ask('synthetic source', 'q?', client=Client(proposal(
+    verdict = ask('synthetic source', 'q?', model="synthetic-test-model", client=Client(proposal(
         evidence=[{'exact_quote': quote, 'page': 1, 'verified': True}])))
     assert not verdict.evidence[0].verified
 
 
 def test_quote_cannot_bridge_document_and_context_boundary():
     verdict = ask('source ends', 'q?', additional_context='context starts',
-                  client=Client(proposal(evidence=[{'exact_quote': 'ends context', 'page': 1}])))
+                  model="synthetic-test-model", client=Client(proposal(evidence=[{'exact_quote': 'ends context', 'page': 1}])))
     assert not verdict.evidence[0].verified
     assert verdict.reevaluated and verdict.log_stage == 'reevaluated_ai'
 
 
 def test_text_without_parsed_pages_keeps_text_match_and_leaves_page_unchecked():
-    verdict = ask('[Page 1]\nsynthetic source', 'q?', client=Client(proposal(evidence=[
+    verdict = ask('[Page 1]\nsynthetic source', 'q?', model="synthetic-test-model", client=Client(proposal(evidence=[
         {'exact_quote': 'synthetic source', 'page': 1, 'page_verified': True},
     ])))
     assert verdict.evidence[0].verified
@@ -70,7 +70,7 @@ def test_text_without_parsed_pages_keeps_text_match_and_leaves_page_unchecked():
 def test_missing_input_does_not_call_provider(source, question):
     client = Client(proposal())
     with pytest.raises(ValueError):
-        ask(source, question, client=client)
+        ask(source, question, model="synthetic-test-model", client=client)
     assert client.calls == 0
 
 
@@ -81,7 +81,7 @@ def test_bad_json_is_rejected_without_echoing_source(raw):
     client = Client(proposal())
     client.raw = raw
     with pytest.raises(ValueError) as error:
-        ask('synthetic confidential source', 'q?', client=client)
+        ask('synthetic confidential source', 'q?', model="synthetic-test-model", client=client)
     assert 'synthetic confidential source' not in str(error.value)
     assert client.calls == 1
 
@@ -89,7 +89,7 @@ def test_bad_json_is_rejected_without_echoing_source(raw):
 def test_schema_error_does_not_echo_model_content():
     client = Client(proposal(confidence='synthetic sensitive marker'))
     with pytest.raises(ValueError) as error:
-        ask('source', 'q?', client=client)
+        ask('source', 'q?', model="synthetic-test-model", client=client)
     assert 'synthetic sensitive marker' not in str(error.value)
 
 
@@ -97,7 +97,7 @@ def test_schema_error_does_not_echo_model_content():
 def test_incomplete_response_is_not_accepted_or_retried(reason):
     client = Client(proposal(), stop=reason)
     with pytest.raises(ValueError):
-        ask('source', 'q?', client=client)
+        ask('source', 'q?', model="synthetic-test-model", client=client)
     assert client.calls == 1
 
 
@@ -105,7 +105,7 @@ def test_missing_completion_status_is_not_an_accepted_verdict():
     client = Client(proposal())
     client.messages.create = lambda **kwargs: SimpleNamespace(content=[SimpleNamespace(text=client.raw)])
     with pytest.raises(ValueError, match='did not complete'):
-        ask('source', 'q?', client=client)
+        ask('source', 'q?', model="synthetic-test-model", client=client)
 
 
 def test_log_symlink_does_not_change_target(tmp_path):
@@ -113,7 +113,7 @@ def test_log_symlink_does_not_change_target(tmp_path):
     outside.write_text('unchanged')
     link = tmp_path / 'audit.jsonl'
     link.symlink_to(outside)
-    verdict = ask('source', 'q?', client=Client(proposal()))
+    verdict = ask('source', 'q?', model="synthetic-test-model", client=Client(proposal()))
     with pytest.raises(ValueError):
         append_to_log(verdict, link)
     assert outside.read_text() == 'unchanged'

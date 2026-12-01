@@ -1,5 +1,6 @@
 """Exercise the normal Streamlit upload form with real, generated PDFs."""
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -30,10 +31,13 @@ class UploadSessionTest(unittest.TestCase):
                                      confidence=0, ai_reasoning="Synthetic draft")
         ask = patch("compliance_qa.ask", side_effect=assess)
         log = patch("compliance_qa.append_to_log", return_value=Path(self.scratch.name)/"test-log")
+        model = patch.dict(os.environ, {"SAAF_TRACK2_MODEL": "synthetic-ui-model"})
+        model.start()
         ask.start()
         self.log = log.start()
         self.addCleanup(ask.stop)
         self.addCleanup(log.stop)
+        self.addCleanup(model.stop)
         self.app = AppTest.from_file(str(APP)).run()
         self.app.text_area(key="question_input").input("Which clause applies?").run()
         self.original = policy_pdf("Synthetic clause A")
@@ -166,6 +170,7 @@ class PageEvidenceDisplayTest(unittest.TestCase):
         }
         with (
             tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"SAAF_TRACK2_MODEL": "Synthetic-UI:v2"}, clear=True),
             patch("compliance_qa.DEFAULT_LOG_PATH", Path(directory) / "audit.jsonl") as log,
             patch("anthropic.Anthropic") as sdk,
         ):
@@ -212,4 +217,58 @@ class PageEvidenceDisplayTest(unittest.TestCase):
             )
             self.assertTrue(verdicts[0]["evidence"][2]["quote_on_multiple_pages"])
             self.assertIsNone(verdicts[2]["evidence"][2]["quote_on_multiple_pages"])
-            self.assertEqual(sdk.return_value.messages.create.call_count, 3)
+            self.assertEqual([v["model"] for v in verdicts], ["Synthetic-UI:v2"] * 3)
+            self.assertEqual(
+                [c.kwargs["model"] for c in sdk.return_value.messages.create.call_args_list],
+                ["Synthetic-UI:v2"] * 3,
+            )
+
+    def test_missing_model_stops_new_assessments_and_keeps_existing_review(self):
+        response = {
+            "status": "Voldaan", "confidence": 95, "ai_reasoning": "Synthetic draft",
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {}, clear=True),
+            patch("compliance_qa.DEFAULT_LOG_PATH", Path(directory) / "audit.jsonl") as log,
+            patch("anthropic.Anthropic") as sdk,
+        ):
+            sdk.return_value.messages.create.return_value = SimpleNamespace(
+                stop_reason="end_turn",
+                content=[SimpleNamespace(type="text", text=json.dumps(response))],
+            )
+            app = AppTest.from_file(str(APP)).run()
+            app.text_area(key="question_input").input("Which clause applies?").run()
+            app.sidebar.file_uploader[0].set_value(
+                [("policy.pdf", policy_pdf("Synthetic clause"), "application/pdf")],
+            ).run()
+            self.assertFalse(app.exception)
+            self.assertTrue(app.sidebar.button[0].disabled)
+            self.assertIn("Geen beoordeling uitgevoerd.", app.sidebar.error[0].value)
+            self.assertIn("SAAF_TRACK2_MODEL", app.sidebar.error[0].value)
+            self.assertFalse(log.exists())
+            sdk.assert_not_called()
+
+            model = "claude-sonnet-4-5"
+            os.environ["SAAF_TRACK2_MODEL"] = model
+            app.run().sidebar.button[0].click().run()
+            self.assertEqual(app.session_state.verdict.model, model)
+            initial_log = log.read_bytes()
+
+            os.environ["SAAF_TRACK2_MODEL"] = " \t"
+            next(t for t in app.text_area if t.key.startswith("additional_info_text_input")).input(
+                "Synthetic auditor context",
+            ).run()
+            reevaluate = next(b for b in app.button if "herbeoordeel" in b.label)
+            self.assertTrue(reevaluate.disabled)
+            self.assertIn("Geen beoordeling uitgevoerd.", app.sidebar.error[0].value)
+            self.assertEqual(app.session_state.verdict.model, model)
+            self.assertEqual(log.read_bytes(), initial_log)
+            sdk.assert_called_once_with(max_retries=0, timeout=60.0)
+            sdk.return_value.messages.create.assert_called_once()
+
+            next(b for b in app.button if "Accepteer" in b.label).click().run()
+            verdicts = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([v["log_stage"] for v in verdicts], ["initial_ai", "auditor_accepted"])
+            self.assertEqual([v["model"] for v in verdicts], [model, model])
+            sdk.assert_called_once_with(max_retries=0, timeout=60.0)

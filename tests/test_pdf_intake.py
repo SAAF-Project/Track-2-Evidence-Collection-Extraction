@@ -46,6 +46,7 @@ def test_cli_stops_before_model_or_audit_write(variant, tmp_path, monkeypatch, c
     original = b'{"existing":"synthetic audit record"}\n'
     audit.write_bytes(original)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-placeholder")
+    monkeypatch.setenv("SAAF_TRACK2_MODEL", "synthetic-test-model")
     def forbidden(*args, **kwargs):
         pytest.fail("Unreadable source reached the model")
     monkeypatch.setattr(compliance_qa, "ask", forbidden)

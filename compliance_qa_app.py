@@ -3,7 +3,8 @@
 Run from the repo root:
 
     export ANTHROPIC_API_KEY=sk-...
-    streamlit run tools/scripts/compliance_qa_app.py
+    export SAAF_TRACK2_MODEL='<approved model ID>'
+    streamlit run compliance_qa_app.py
 """
 
 from __future__ import annotations
@@ -16,11 +17,14 @@ from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 
 from compliance_qa import (
     DEFAULT_LOG_PATH,
+    MODEL_ENV,
     ComplianceVerdict,
+    ModelConfigurationError,
     append_to_log,
     ask,
     extract_pdf_pages,
     format_pdf_text,
+    resolve_model,
 )
 
 # --- Translations ------------------------------------------------------------
@@ -92,6 +96,7 @@ T = {
         "invalid_pdf": "Een geselecteerde PDF is niet volledig leesbaar als digitale tekst. Vervang het door een tekst-PDF of verwijder het bestand.",
         "sb_loaded": "{n} bestand(en) geladen · {chars:,} tekens totaal",
         "sb_start": "🤖 Start assessment",
+        "missing_model": "Geen beoordeling uitgevoerd. Stel {env} in op de goedgekeurde model-ID.",
         "running": "Claude beoordeelt het bewijs…",
         "intro_hint": (
             "← Definieer een **beheersmaatregel** en upload **bewijs** in de "
@@ -179,6 +184,7 @@ T = {
         "invalid_pdf": "A selected PDF could not be fully read as digital text. Replace it with a text-only PDF or remove the file.",
         "sb_loaded": "{n} file(s) loaded · {chars:,} chars total",
         "sb_start": "🤖 Start assessment",
+        "missing_model": "No assessment was performed. Set {env} to the approved model ID.",
         "running": "Claude is assessing the evidence…",
         "intro_hint": (
             "← Define a **control** and upload **evidence** in the sidebar, "
@@ -373,10 +379,16 @@ with st.sidebar:
     if uploaded and not st.session_state.combined_text:
         st.error(t["invalid_pdf"])
 
+    try:
+        model = resolve_model()
+    except ModelConfigurationError:
+        model = None
+        st.error(t["missing_model"].format(env=MODEL_ENV))
+
     ask_clicked = st.button(
         t["sb_start"],
         type="primary",
-        disabled=not (st.session_state.combined_text and question.strip()),
+        disabled=model is None or not (st.session_state.combined_text and question.strip()),
         use_container_width=True,
     )
 
@@ -390,6 +402,7 @@ if ask_clicked:
             v = ask(
                 st.session_state.combined_text,
                 question,
+                model=model,
                 document_name="; ".join(st.session_state.document_names),
                 language=lang,
                 pdf_pages=st.session_state.single_pdf_pages,
@@ -461,7 +474,7 @@ with a2:
 if st.button(
     t["add_btn"],
     type="primary",
-    disabled=not (additional_info_text.strip() or extra_files),
+    disabled=model is None or not (additional_info_text.strip() or extra_files),
 ):
     extra_blocks = []
     if additional_info_text.strip():
@@ -482,6 +495,7 @@ if st.button(
             new_v = ask(
                 st.session_state.combined_text,
                 verdict.question,
+                model=model,
                 document_name="; ".join(st.session_state.document_names),
                 additional_context=additional_context,
                 language=lang,

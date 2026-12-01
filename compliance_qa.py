@@ -5,6 +5,7 @@ Pipeline: one PDF + one question → one structured ComplianceVerdict.
 Usage (from the repo root):
 
     export ANTHROPIC_API_KEY=sk-...
+    export SAAF_TRACK2_MODEL='<approved model ID>'
     python compliance_qa.py path/to/policy.pdf \
       "Wordt MFA afgedwongen voor alle gebruikers?"
 
@@ -27,7 +28,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 # --- Constants ---------------------------------------------------------------
 
-DEFAULT_MODEL = "claude-sonnet-4-5"
+MODEL_ENV = "SAAF_TRACK2_MODEL"
 SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "compliance-qa-schema.json"
 SYSTEM_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "system-prompt.md"
 
@@ -283,12 +284,25 @@ def _has_source_text(text: object) -> bool:
 # --- Core ask() --------------------------------------------------------------
 
 
+class ModelConfigurationError(ValueError):
+    """A new assessment requires an explicitly configured model ID."""
+
+
+def resolve_model(model: str | None = None) -> str:
+    """Read the deployment setting only when the caller omits its override."""
+    if model is None:
+        model = os.environ.get(MODEL_ENV)
+    if not isinstance(model, str) or not model.strip():
+        raise ModelConfigurationError("A model ID is required. No assessment was performed.")
+    return model
+
+
 def ask(
     document_text: str,
     question: str,
     *,
     client=None,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
     document_name: str | None = None,
     additional_context: str | None = None,
     language: str = "nl",
@@ -297,6 +311,8 @@ def ask(
     """Send the document + question to Claude and return a ComplianceVerdict.
 
     `client` is injected for testability. In production: `Anthropic()`.
+    `model` overrides `SAAF_TRACK2_MODEL` when supplied. Set either to the
+    exact approved model ID for the deployment.
 
     `additional_context` is optional extra evidence supplied by the auditor
     (e.g. "I also have a procedure document that says X"). When provided, the
@@ -309,6 +325,7 @@ def ask(
         raise ValueError("Document text is required; no assessment was performed")
     if not isinstance(question, str) or not question.strip():
         raise ValueError("A non-empty question is required")
+    model = resolve_model(model)
     if client is None:
         from anthropic import Anthropic  # local import
 
@@ -507,7 +524,7 @@ def _cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Ask a compliance question about a PDF.")
     parser.add_argument("pdf", type=Path, help="Path to the policy PDF")
     parser.add_argument("question", type=str, help="The compliance question to ask")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", help=f"Approved model ID (overrides {MODEL_ENV})")
     parser.add_argument(
         "--log",
         type=Path,
@@ -518,6 +535,12 @@ def _cli(argv: list[str] | None = None) -> int:
 
     if not args.pdf.exists():
         print(f"PDF not found: {args.pdf}", file=sys.stderr)
+        return 2
+
+    try:
+        model = resolve_model(args.model)
+    except ModelConfigurationError as exc:
+        print(f"{exc} Pass --model or set {MODEL_ENV} to the approved model ID.", file=sys.stderr)
         return 2
 
     if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -531,7 +554,7 @@ def _cli(argv: list[str] | None = None) -> int:
         return 2
     verdict = ask(
         format_pdf_text(pages), args.question,
-        model=args.model, document_name=args.pdf.name, pdf_pages=pages,
+        model=model, document_name=args.pdf.name, pdf_pages=pages,
     )
     append_to_log(verdict, args.log)
 
