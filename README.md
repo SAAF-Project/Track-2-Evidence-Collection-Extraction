@@ -91,9 +91,9 @@ only approved data. Keep keys out of source, prompts, logs and PRs.
 Set `SAAF_TRACK2_MODEL` to the exact model ID approved for your deployment.
 Streamlit reads it for both initial assessments and reassessments. The CLI
 accepts `--model <id>` and the Python API accepts `ask(..., model="<id>")`;
-these explicit arguments take precedence over the environment. An unset
-environment or an empty or whitespace-only selected value prevents a new
-assessment before SDK construction and audit logging. Fix a blank override
+these explicit arguments take precedence over the environment. If neither source
+supplies an ID, or the selected value is empty or whitespace-only, the request
+stops before SDK construction and audit logging. Fix a blank override
 or remove it to use the environment. The CLI exits with status 2. Streamlit
 disables new assessments and leaves existing results available for review.
 
