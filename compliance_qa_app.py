@@ -3,7 +3,8 @@
 Run from the repo root:
 
     export ANTHROPIC_API_KEY=sk-...
-    streamlit run tools/scripts/compliance_qa_app.py
+    export SAAF_TRACK2_MODEL='<approved model ID>'
+    streamlit run compliance_qa_app.py
 """
 
 from __future__ import annotations
@@ -16,10 +17,14 @@ from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 
 from compliance_qa import (
     DEFAULT_LOG_PATH,
+    MODEL_ENV,
     ComplianceVerdict,
+    ModelConfigurationError,
     append_to_log,
     ask,
-    extract_pdf_text,
+    extract_pdf_pages,
+    format_pdf_text,
+    resolve_model,
 )
 
 # --- Translations ------------------------------------------------------------
@@ -91,6 +96,7 @@ T = {
         "invalid_pdf": "Een geselecteerde PDF is niet volledig leesbaar als digitale tekst. Vervang het door een tekst-PDF of verwijder het bestand.",
         "sb_loaded": "{n} bestand(en) geladen · {chars:,} tekens totaal",
         "sb_start": "🤖 Start assessment",
+        "missing_model": "Geen beoordeling uitgevoerd. Stel {env} in op de goedgekeurde model-ID.",
         "running": "Claude beoordeelt het bewijs…",
         "intro_hint": (
             "← Definieer een **beheersmaatregel** en upload **bewijs** in de "
@@ -138,7 +144,12 @@ T = {
             "_Geen evidence-quotes gevonden — het document beantwoordt deze vraag "
             "waarschijnlijk niet._"
         ),
-        "evidence_page": "**📄 Page {p}**",
+        "evidence_page": "**📄 Pagina {p}**",
+        "evidence_page_verified": " · fysieke pagina geverifieerd",
+        "evidence_page_mismatch": " · ⚠️ citaat niet gevonden op opgegeven pagina",
+        "evidence_page_unchecked": " · paginaverwijzing ongecontroleerd",
+        "evidence_multiple_matches": " · citaat op meerdere fysieke pagina’s",
+        "evidence_text_unmatched": "Geen tekstmatch gevonden in de aangeleverde bronnen.",
         "evidence_auditor": "**🧑 Auditor-context**",
         "final_header": "⚖️ Eindoordeel auditor",
         "final_label": "Vrij tekstveld — jouw professionele conclusie bovenop de AI-verdict.",
@@ -173,6 +184,7 @@ T = {
         "invalid_pdf": "A selected PDF could not be fully read as digital text. Replace it with a text-only PDF or remove the file.",
         "sb_loaded": "{n} file(s) loaded · {chars:,} chars total",
         "sb_start": "🤖 Start assessment",
+        "missing_model": "No assessment was performed. Set {env} to the approved model ID.",
         "running": "Claude is assessing the evidence…",
         "intro_hint": (
             "← Define a **control** and upload **evidence** in the sidebar, "
@@ -220,6 +232,11 @@ T = {
             "question._"
         ),
         "evidence_page": "**📄 Page {p}**",
+        "evidence_page_verified": " · physical page verified",
+        "evidence_page_mismatch": " · ⚠️ quote unmatched on cited page",
+        "evidence_page_unchecked": " · page reference unchecked",
+        "evidence_multiple_matches": " · quote occurs on multiple physical pages",
+        "evidence_text_unmatched": "No text match was found in the supplied sources.",
         "evidence_auditor": "**🧑 Auditor context**",
         "final_header": "⚖️ Auditor final judgement",
         "final_label": "Free-text — your professional conclusion on top of the AI verdict.",
@@ -243,6 +260,7 @@ T = {
 for key, default in {
     "verdict": None,
     "combined_text": None,
+    "single_pdf_pages": None,
     "document_names": [],
     "uploaded_signature": (),
     "source_revision": 0,
@@ -302,14 +320,17 @@ st.caption(t["caption"])
 # --- Helpers -----------------------------------------------------------------
 
 
-def _combine_docs(files) -> tuple[str, list[str]]:
+def _combine_docs(files) -> tuple[str, list[str], tuple[str, ...] | None]:
     chunks: list[str] = []
     names: list[str] = []
+    single_pdf_pages = None
     for f in files:
-        text = extract_pdf_text(BytesIO(f.getvalue()))
-        chunks.append(f"=== FILE: {f.name} ===\n{text}")
+        pages = extract_pdf_pages(BytesIO(f.getvalue()))
+        if len(files) == 1:
+            single_pdf_pages = pages
+        chunks.append(f"=== FILE: {f.name} ===\n{format_pdf_text(pages)}")
         names.append(f.name)
-    return ("\n\n".join(chunks), names)
+    return "\n\n".join(chunks), names, single_pdf_pages
 
 
 def _status_label(status: str) -> str:
@@ -340,26 +361,34 @@ with st.sidebar:
         st.session_state.uploaded_signature = signature
         st.session_state.source_revision += 1
         st.session_state.combined_text = None
+        st.session_state.single_pdf_pages = None
         st.session_state.document_names = []
         st.session_state.verdict = None
         st.session_state.additional_info = ""
         if uploaded:
             with st.spinner(t["sb_reading"]):
                 try:
-                    text, names = _combine_docs(uploaded)
+                    text, names, pages = _combine_docs(uploaded)
                 except (ValueError, OSError, MalformedPDFException, PdfminerException):
                     pass  # The whole selection stays unavailable until the files change.
                 else:
                     st.session_state.combined_text = text
+                    st.session_state.single_pdf_pages = pages
                     st.session_state.document_names = names
                     st.success(t["sb_loaded"].format(n=len(names), chars=len(text)))
     if uploaded and not st.session_state.combined_text:
         st.error(t["invalid_pdf"])
 
+    try:
+        model = resolve_model()
+    except ModelConfigurationError:
+        model = None
+        st.error(t["missing_model"].format(env=MODEL_ENV))
+
     ask_clicked = st.button(
         t["sb_start"],
         type="primary",
-        disabled=not (st.session_state.combined_text and question.strip()),
+        disabled=model is None or not (st.session_state.combined_text and question.strip()),
         use_container_width=True,
     )
 
@@ -373,8 +402,10 @@ if ask_clicked:
             v = ask(
                 st.session_state.combined_text,
                 question,
+                model=model,
                 document_name="; ".join(st.session_state.document_names),
                 language=lang,
+                pdf_pages=st.session_state.single_pdf_pages,
             )
             v.documents = list(st.session_state.document_names)
             v.log_stage = "initial_ai"
@@ -443,7 +474,7 @@ with a2:
 if st.button(
     t["add_btn"],
     type="primary",
-    disabled=not (additional_info_text.strip() or extra_files),
+    disabled=model is None or not (additional_info_text.strip() or extra_files),
 ):
     extra_blocks = []
     if additional_info_text.strip():
@@ -451,7 +482,7 @@ if st.button(
     if extra_files:
         with st.spinner(t["add_reading"]):
             try:
-                text, names = _combine_docs(extra_files)
+                text, names, _ = _combine_docs(extra_files)
             except (ValueError, OSError, MalformedPDFException, PdfminerException):
                 st.error(t["invalid_pdf"])
                 st.stop()
@@ -464,9 +495,11 @@ if st.button(
             new_v = ask(
                 st.session_state.combined_text,
                 verdict.question,
+                model=model,
                 document_name="; ".join(st.session_state.document_names),
                 additional_context=additional_context,
                 language=lang,
+                pdf_pages=None if extra_files else st.session_state.single_pdf_pages,
             )
             new_v.documents = list(st.session_state.document_names)
             new_v.log_stage = "reevaluated_ai"
@@ -514,24 +547,21 @@ for q in verdict.evidence:
         label = (
             t["evidence_page"].format(p=q.page) if q.page > 0 else t["evidence_auditor"]
         )
+        if q.page > 0:
+            page_status = {
+                True: "evidence_page_verified",
+                False: "evidence_page_mismatch",
+                None: "evidence_page_unchecked",
+            }[q.page_verified]
+            label += t[page_status]
+            if q.quote_on_multiple_pages:
+                label += t["evidence_multiple_matches"]
         if q.section:
             label += f" · _{q.section}_"
-        if not q.verified:
-            label += " · ⚠️ _unverified_"
         st.markdown(label)
         st.markdown(f"> {q.exact_quote}")
         if not q.verified:
-            warn = (
-                "Deze quote komt niet letterlijk voor in het document of de "
-                "aanvullende context. Mogelijk is het een parafrase of verkeerde "
-                "paginaverwijzing — controleer handmatig voor je dit als evidence "
-                "gebruikt."
-                if lang == "nl"
-                else "This quote is not a verbatim match with the source document "
-                     "or additional context. It may be a paraphrase or wrong page "
-                     "reference — verify manually before citing as evidence."
-            )
-            st.warning(warn)
+            st.warning(t["evidence_text_unmatched"])
 
 # --- Eindoordeel + actions --------------------------------------------------
 

@@ -24,4 +24,15 @@ mandate:
       rationale: Provider changes need explicit processing authorization and SDK retries are disabled.
   trusted_inputs: [caller_question, caller_source_names, reviewed_application_configuration]
   human_approval_required_for: [live provider spend and processing scope, production deployment, final assessment use]
-  evidence_policy: Record exact source and code/model versions separately; quote matches are not page verification. The local JSONL log is owner-readable but not immutable. Provider evaluations remain unassessed by offline tests.
+  evidence_policy: >-
+    Record source and code revisions separately from the requested model ID,
+    which comes from explicit configuration. Treat verified as a match in the
+    supplied text or auditor context. For a single parsed PDF, page_verified
+    checks extracted text on the cited physical page and quote_on_multiple_pages
+    flags matches on two or more physical pages. Both page fields are null
+    when page checking is unavailable, including for auditor-context citations,
+    free text, combined PDFs and reassessments with supplemental PDFs.
+    Local review actions record an operator choice without authenticating a reviewer.
+    The JSONL log is owner-readable after append and the owner can alter it.
+    Live provider evaluation, software licence, source-use rights and accepted
+    ownership remain open.

@@ -1,10 +1,11 @@
 # SAAF AI Control Assessment
 
 Track 2 prototype for extracting draft answers to one audit question from supplied
-policy text/PDFs. The Streamlit interface collects documents, calls Anthropic,
-shows model-proposed status and quotations, and lets a local operator record a
-judgement. This is a local research prototype: it has no authenticated reviewer,
-server-side authorization, tenant isolation or immutable evidence store.
+policy text/PDFs. The Streamlit interface collects documents, calls the configured
+Anthropic client, shows model-proposed status and quotations, and lets a local
+operator record a judgement. This is a local research prototype: it has no
+authenticated reviewer, server-side authorization, tenant isolation or immutable
+evidence store.
 
 Built during SAAF Hackathon 4. Original concept and acknowledgement are retained
 in [plan.md](plan.md); the original Hackathon 3 plan by Mathijs Schouten was the
@@ -25,16 +26,21 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
 - The model can propose assessment fields. Question, document names, execution
   stage, human judgement, override and session metadata come from the application,
   never from the model response. Empty input and source text containing only generated page labels are rejected before a provider call. A PDF with no extracted text is refused; no OCR is inferred.
-- `verified` means a non-empty quote occurs in source text after normalization.
-  It does **not** verify the cited page, identify a document within a combined
-  upload, establish factual truth or prove operating effectiveness. Unmatched
-  quotes remain visible with `verified: false`; they do not automatically change
-  the model's status or confidence. A human must examine them.
-- Live use sends document text, question and extra context to Anthropic. The code
-  has no PII anonymizer or provider-region enforcement. Use synthetic documents
-  until the organization's data-processing scope has been approved.
-- The default model remains `claude-sonnet-4-5`. The live client has a 60-second
-  timeout and disables SDK retries; there is no fallback provider. Model errors,
+- `verified` reports a match anywhere in the supplied text or auditor context.
+  For a single parsed PDF, `page_verified` reports whether the quote matches
+  extracted text on the cited physical page. Empty pages retain their positions.
+  `quote_on_multiple_pages: true` flags matching text on other physical pages
+  in the same PDF. An incorrect page can produce `verified: true` and
+  `page_verified: false`. Use the page field to check the cited location.
+  The page fields are `null` for free-text calls, auditor-context citations,
+  combined PDF uploads and reassessments with supplemental PDFs.
+  The reviewer sees the location result and can inspect the PDF and assessment.
+- Live use sends document text, question and extra context to the configured
+  endpoint. The code has no PII anonymizer or provider-region enforcement. Use
+  synthetic documents until the organization's data-processing scope has been
+  approved.
+- Each new assessment requires an explicitly configured model ID. The live client
+  has a 60-second timeout and disables SDK retries. Model errors,
   incomplete responses and ambiguous/invalid JSON do not produce an accepted
   verdict. All content blocks must be typed text and participate in the same JSON
   parse; a valid first block cannot hide another verdict or tool content. Errors do not echo raw model output.
@@ -52,9 +58,10 @@ encodings or compare the extracted words against a separate rendering.
 Python 3.12 is the tested interpreter. The backend suite retains the existing
 57 cases and adds generated digital and mixed-content PDFs. The actual PDF
 parser, ordinary CLI and Streamlit form are exercised with synthetic sources.
-Cases cover blank page numbering, painted versus unused resources, source
-replacement, a mixed selection and supplemental uploads. Model calls are
-replaced with local stand-ins. No real document, key or paid request is used.
+Cases cover blank pages, printed page labels, incorrect and repeated page
+references, painted versus unused resources, source replacement, a mixed
+selection, supplemental uploads and explicit model selection. Model calls use
+local stand-ins and synthetic data.
 
 ```bash
 python3.12 -m venv .venv
@@ -77,12 +84,30 @@ changes. Hashes verify downloaded artifacts, not their security or legal fitness
 
 ## Optional local UI / live model use
 
-A live request costs money and sends the supplied material to Anthropic. No live
-request is needed to run CI. Configure the API key outside Git and supply only
-approved data; do not paste keys into source, prompts, logs or PRs.
+A live request can incur charges and sends the supplied material to the configured
+endpoint. CI uses local stand-ins. Configure the API key outside Git and supply
+only approved data. Keep keys out of source, prompts, logs and PRs.
+
+Set `SAAF_TRACK2_MODEL` to the exact model ID approved for your deployment.
+Streamlit reads it for both initial assessments and reassessments. The CLI
+accepts `--model <id>` and the Python API accepts `ask(..., model="<id>")`;
+these explicit arguments take precedence over the environment. If neither source
+supplies an ID, or the selected value is empty or whitespace-only, the request
+stops before SDK construction and audit logging. Fix a blank override
+or remove it to use the environment. The CLI exits with status 2. Streamlit
+disables new assessments and leaves existing results available for review.
+
+Approve the model, endpoint, processing region, data scope and spend for
+each deployment through your organization's review process. Reviewers must
+confirm provider availability, account entitlement and data residency.
+Track 2 sends the ID verbatim on one request through the configured Anthropic
+SDK client, which honours the existing credential settings and
+`ANTHROPIC_BASE_URL` override. The audit log records the requested model ID
+and preserves the labels on historical results.
 
 ```bash
 python -m pip install --require-hashes -r requirements.txt
+export SAAF_TRACK2_MODEL='<approved model ID>'
 python -m streamlit run compliance_qa_app.py --server.address 127.0.0.1
 # Backend CLI (requires separately configured ANTHROPIC_API_KEY):
 python compliance_qa.py path/to/synthetic.pdf 'Does the policy require MFA?'
@@ -113,8 +138,9 @@ PDFs, logs, credentials and private findings outside Git. For reporting use the
 organization's existing security policy; a repo-specific contact is not confirmed.
 
 Missing production capabilities include authenticated approval bound to an exact
-result, source/page identity checks, input size/budget enforcement, durable run and
-retry reconciliation, tenant isolation and evaluated model/injection resilience.
+result, independent source identity and section checks, source attribution within
+a combined upload, input size/budget enforcement, durable run and retry
+reconciliation, tenant isolation and evaluated model/injection resilience.
 See [agent.yaml](agent.yaml) for the descriptive mandate (`confirmed: false`).
 No licence file or accepted maintainer is present; the former README reference to
 a parent/community licence does not by itself establish rights for this repo.
@@ -131,3 +157,10 @@ include real generated PDFs and injected model responses, with no live provider.
 A complete verified Git bundle and restored clone are kept privately. Validation
 and rollback are recorded in the PR; revert the follow-up commit or review a
 first-parent merge revert against later work, without rewriting history.
+
+Thank you to the Track 2 contributors and the authors of
+[PR #7](https://github.com/SAAF-Project/Track-2-Evidence-Collection-Extraction/pull/7)
+for the CLI verdict schema and runtime test. The AI-assisted follow-ups for the
+SAAF symposium on 8 December 2026 build on those commits with the physical-page
+check above and explicit model selection for new CLI, Python and Streamlit
+assessments. Production use requires deployment approval and provider validation.

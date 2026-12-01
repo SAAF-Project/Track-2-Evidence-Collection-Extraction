@@ -20,7 +20,7 @@ def test_every_model_block_participates_or_verdict_is_rejected(content):
         return SimpleNamespace(stop_reason="end_turn", content=content)
     client.messages.create = create
     with pytest.raises(ValueError):
-        ask("synthetic source", "Question?", client=client)
+        ask("synthetic source", "Question?", model="synthetic-test-model", client=client)
     assert client.calls == 1
 
 
@@ -29,21 +29,21 @@ def test_complete_json_split_across_typed_blocks_is_preserved():
     raw = client.raw
     client.messages.create = lambda **kwargs: SimpleNamespace(stop_reason="end_turn", content=[
         SimpleNamespace(type="text", text=raw[:21]), SimpleNamespace(type="text", text=raw[21:])])
-    assert ask("synthetic source", "Question?", client=client).status == "Geen antwoord"
+    assert ask("synthetic source", "Question?", model="synthetic-test-model", client=client).status == "Geen antwoord"
 
 
 @pytest.mark.parametrize("raw", ["```json\n{}", "```json\n{}\n``` trailing", "```json\n{}\n```\n{}", "````json\n{}\n````"])
 def test_incomplete_or_extra_fenced_output_is_not_trimmed_away(raw):
     client = Client(proposal()); client.raw = raw
     with pytest.raises(ValueError):
-        ask("synthetic source", "Question?", client=client)
+        ask("synthetic source", "Question?", model="synthetic-test-model", client=client)
 
 
 @pytest.mark.parametrize("source", ["[Page 1]", "[Page 1]\n \n[Page 2]\n", "\t[Page 12]\t\n", "[Page 1]\r\n[Page 2]\r\n", None])
 def test_page_labels_alone_never_start_model_processing(source):
     client = Client(proposal(status="Voldaan", confidence=100))
     with pytest.raises(ValueError, match="Document text is required"):
-        ask(source, "Question?", client=client)
+        ask(source, "Question?", model="synthetic-test-model", client=client)
     assert client.calls == 0
 
 
@@ -61,5 +61,5 @@ def test_blank_real_pdf_is_refused_before_any_provider_call(tmp_path):
     source=tmp_path/"blank.pdf";source.write_bytes(data)
     client=Client(proposal(status="Voldaan",confidence=100))
     with pytest.raises(ValueError, match="no readable text"):
-        ask(extract_pdf_text(source), "Question?", client=client)
+        ask(extract_pdf_text(source), "Question?", model="synthetic-test-model", client=client)
     assert client.calls==0

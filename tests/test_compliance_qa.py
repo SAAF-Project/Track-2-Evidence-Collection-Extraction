@@ -78,6 +78,7 @@ def test_ask_returns_voldaan_with_valid_evidence():
     verdict = ask(
         SAMPLE_DOC,
         "Wordt MFA afgedwongen voor alle gebruikers?",
+        model="synthetic-test-model",
         client=fake,
         document_name="infosec.pdf",
     )
@@ -122,6 +123,7 @@ def test_ask_reevaluates_with_additional_context():
     verdict = ask(
         SAMPLE_DOC,
         "MFA?",
+        model="synthetic-test-model",
         client=fake,
         additional_context=extra,
     )
@@ -144,7 +146,7 @@ def test_ask_accepts_geen_antwoord_with_empty_evidence():
         "ai_reasoning": "The document does not discuss business continuity.",
     })
 
-    verdict = ask(SAMPLE_DOC, "Hoe vaak wordt het BCP getest?", client=fake)
+    verdict = ask(SAMPLE_DOC, "Hoe vaak wordt het BCP getest?", model="synthetic-test-model", client=fake)
 
     assert verdict.status == "Geen antwoord"
     assert verdict.evidence == []
@@ -163,7 +165,7 @@ def test_ask_soft_flags_hallucinated_quote():
         ],
         "ai_reasoning": "Hallucinated.",
     })
-    verdict = ask(SAMPLE_DOC, "MFA?", client=fake)
+    verdict = ask(SAMPLE_DOC, "MFA?", model="synthetic-test-model", client=fake)
     assert verdict.evidence[0].verified is False
 
 
@@ -180,7 +182,7 @@ def test_ask_verifies_quote_despite_whitespace_variation():
         ],
         "ai_reasoning": "ok",
     })
-    verdict = ask(SAMPLE_DOC, "q?", client=fake)
+    verdict = ask(SAMPLE_DOC, "q?", model="synthetic-test-model", client=fake)
     assert verdict.evidence[0].verified is True
 
 
@@ -193,7 +195,7 @@ def test_ask_rejects_invalid_status():
     })
 
     with pytest.raises(ValueError):
-        ask(SAMPLE_DOC, "q?", client=fake)
+        ask(SAMPLE_DOC, "q?", model="synthetic-test-model", client=fake)
 
 
 def test_ask_rejects_out_of_range_confidence():
@@ -205,7 +207,7 @@ def test_ask_rejects_out_of_range_confidence():
     })
 
     with pytest.raises(ValueError):
-        ask(SAMPLE_DOC, "q?", client=fake)
+        ask(SAMPLE_DOC, "q?", model="synthetic-test-model", client=fake)
 
 
 def test_ask_strips_markdown_fences():
@@ -219,7 +221,7 @@ def test_ask_strips_markdown_fences():
     fake = FakeClient({})
     fake._payload = fenced  # type: ignore[attr-defined]
 
-    verdict = ask(SAMPLE_DOC, "q?", client=fake)
+    verdict = ask(SAMPLE_DOC, "q?", model="synthetic-test-model", client=fake)
     assert verdict.status == "Niet van toepassing"
 
 
@@ -230,7 +232,7 @@ def test_ask_uses_prompt_cache_on_system_prompt():
         "evidence": [],
         "ai_reasoning": "...",
     })
-    ask(SAMPLE_DOC, "q?", client=fake)
+    ask(SAMPLE_DOC, "q?", model="synthetic-test-model", client=fake)
     assert fake.last_kwargs is not None
     system = fake.last_kwargs["system"]
     assert isinstance(system, list) and system[0]["cache_control"] == {"type": "ephemeral"}
@@ -302,7 +304,7 @@ def test_ask_parses_gias_reasoning_trail():
             "audit_trail": "Conclusion -> Finding F-001 -> Evidence p.5.",
         },
     })
-    verdict = ask(SAMPLE_DOC, "MFA?", client=fake)
+    verdict = ask(SAMPLE_DOC, "MFA?", model="synthetic-test-model", client=fake)
     assert verdict.reasoning_trail is not None
     assert verdict.reasoning_trail.conclusion == "Design effective."
     assert "MFA" in verdict.reasoning_trail.objective_scope
@@ -316,5 +318,5 @@ def test_ask_without_reasoning_trail_still_works():
         "evidence": [],
         "ai_reasoning": "Ok.",
     })
-    verdict = ask(SAMPLE_DOC, "q?", client=fake)
+    verdict = ask(SAMPLE_DOC, "q?", model="synthetic-test-model", client=fake)
     assert verdict.reasoning_trail is None
