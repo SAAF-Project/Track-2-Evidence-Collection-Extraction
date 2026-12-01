@@ -113,6 +113,18 @@ python -m streamlit run compliance_qa_app.py --server.address 127.0.0.1
 python compliance_qa.py path/to/synthetic.pdf 'Does the policy require MFA?'
 ```
 
+An optional `--bound-export /private/path/new-evidence.zip` creates a local
+handoff containing the ordinary `verdict.json` and `source-receipt.json`. The
+receipt identifies the exact PDF bytes provided to the parser and the exact
+verdict bytes written to the package. Normal JSON output and audit-log format
+are compatible. The ZIP excludes the PDF itself. Keep it private because it
+contains the same source quotations and reasoning as the verdict.
+
+Use a trusted directory for both the ZIP and the companion PDF. The receipt
+checks byte identity. It does not sign the export or authenticate a person or
+filesystem. A log entry can exist without a ZIP if the final export write fails.
+Check the exit status and the log before retrying an assessment.
+
 The upload form reads PDFs in memory. Changing the selected documents, including
 a same-name replacement with different bytes, clears the previous assessment
 and its review fields. Removing all files or selecting an unreadable primary
