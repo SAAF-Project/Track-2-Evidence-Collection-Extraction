@@ -33,5 +33,5 @@ jobs:
       - run: python -m pip check
       - name: Import runtime modules without constructing clients or starting UI
         run: python -c 'import anthropic, pdfplumber, pydantic, streamlit, compliance_qa'
-      - name: Exercise PDF intake and source replacement in the Streamlit form
-        run: python -m unittest discover -s tests -p runtime_upload_ui.py
+      - name: Exercise the CLI verdict schema and Streamlit PDF intake
+        run: python -m unittest discover -s tests -p 'runtime_*.py'
