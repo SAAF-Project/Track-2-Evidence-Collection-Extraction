@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 import stat
+import sys
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -36,7 +37,8 @@ def stub_model(monkeypatch, on_request=lambda: None, stop='end_turn'):
                                  'evidence': [{'exact_quote': 'Control B', 'page': 3}]})
         return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type='text', text=model_json)])
 
-    monkeypatch.setattr('anthropic.Anthropic', lambda **kwargs: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setitem(sys.modules, 'anthropic', SimpleNamespace(Anthropic=lambda **kwargs: client))
     return calls
 
 
