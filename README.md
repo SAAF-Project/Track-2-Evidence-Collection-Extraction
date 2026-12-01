@@ -25,11 +25,15 @@ starting point. The backend and Streamlit wrapper were built with Claude Code.
 - The model can propose assessment fields. Question, document names, execution
   stage, human judgement, override and session metadata come from the application,
   never from the model response. Empty input and source text containing only generated page labels are rejected before a provider call. A PDF with no extracted text is refused; no OCR is inferred.
-- `verified` means a non-empty quote occurs in source text after normalization.
-  It does **not** verify the cited page, identify a document within a combined
-  upload, establish factual truth or prove operating effectiveness. Unmatched
-  quotes remain visible with `verified: false`; they do not automatically change
-  the model's status or confidence. A human must examine them.
+- `verified` reports a match anywhere in the supplied text or auditor context.
+  For a single parsed PDF, `page_verified` reports whether the quote matches
+  extracted text on the cited physical page. Empty pages retain their positions.
+  `quote_on_multiple_pages: true` flags matching text on other physical pages
+  in the same PDF. An incorrect page can produce `verified: true` and
+  `page_verified: false`. Use the page field to check the cited location.
+  The page fields are `null` for free-text calls, auditor-context citations,
+  combined PDF uploads and reassessments with supplemental PDFs.
+  The reviewer sees the location result and can inspect the PDF and assessment.
 - Live use sends document text, question and extra context to Anthropic. The code
   has no PII anonymizer or provider-region enforcement. Use synthetic documents
   until the organization's data-processing scope has been approved.
@@ -52,9 +56,10 @@ encodings or compare the extracted words against a separate rendering.
 Python 3.12 is the tested interpreter. The backend suite retains the existing
 57 cases and adds generated digital and mixed-content PDFs. The actual PDF
 parser, ordinary CLI and Streamlit form are exercised with synthetic sources.
-Cases cover blank page numbering, painted versus unused resources, source
-replacement, a mixed selection and supplemental uploads. Model calls are
-replaced with local stand-ins. No real document, key or paid request is used.
+Cases cover blank pages, printed page labels, incorrect and repeated page
+references, painted versus unused resources, source replacement, a mixed
+selection and supplemental uploads. Model calls use local stand-ins and
+synthetic data.
 
 ```bash
 python3.12 -m venv .venv
@@ -113,8 +118,9 @@ PDFs, logs, credentials and private findings outside Git. For reporting use the
 organization's existing security policy; a repo-specific contact is not confirmed.
 
 Missing production capabilities include authenticated approval bound to an exact
-result, source/page identity checks, input size/budget enforcement, durable run and
-retry reconciliation, tenant isolation and evaluated model/injection resilience.
+result, independent source identity and section checks, source attribution within
+a combined upload, input size/budget enforcement, durable run and retry
+reconciliation, tenant isolation and evaluated model/injection resilience.
 See [agent.yaml](agent.yaml) for the descriptive mandate (`confirmed: false`).
 No licence file or accepted maintainer is present; the former README reference to
 a parent/community licence does not by itself establish rights for this repo.
@@ -131,3 +137,9 @@ include real generated PDFs and injected model responses, with no live provider.
 A complete verified Git bundle and restored clone are kept privately. Validation
 and rollback are recorded in the PR; revert the follow-up commit or review a
 first-parent merge revert against later work, without rewriting history.
+
+The AI-assisted physical-page check was prepared for the SAAF symposium on
+8 December 2026. Thank you to the original contributors and to the authors of
+[PR #7](https://github.com/SAAF-Project/Track-2-Evidence-Collection-Extraction/pull/7)
+for the CLI schema work and runtime test. Its commits are preserved as the base
+for this follow-up.

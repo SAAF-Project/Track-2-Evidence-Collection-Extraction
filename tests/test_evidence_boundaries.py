@@ -57,6 +57,15 @@ def test_quote_cannot_bridge_document_and_context_boundary():
     assert verdict.reevaluated and verdict.log_stage == 'reevaluated_ai'
 
 
+def test_text_without_parsed_pages_keeps_text_match_and_leaves_page_unchecked():
+    verdict = ask('[Page 1]\nsynthetic source', 'q?', client=Client(proposal(evidence=[
+        {'exact_quote': 'synthetic source', 'page': 1, 'page_verified': True},
+    ])))
+    assert verdict.evidence[0].verified
+    assert verdict.evidence[0].page_verified is None
+    assert verdict.evidence[0].quote_on_multiple_pages is None
+
+
 @pytest.mark.parametrize('source,question', [('', 'q?'), (' ', 'q?'), ('source', ''), ('source', ' ')])
 def test_missing_input_does_not_call_provider(source, question):
     client = Client(proposal())

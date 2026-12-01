@@ -42,7 +42,9 @@ class EvidenceQuote(BaseModel):
     # page=0 is reserved for auditor-provided context (see SYSTEM_PROMPT)
     page: int = Field(ge=0)
     section: str | None = None
-    verified: bool = False  # Set only by the local substring check; not page/source identity verification.
+    verified: bool = False  # Local substring check across supplied text.
+    page_verified: bool | None = None  # Local check on the cited physical PDF page, when available.
+    quote_on_multiple_pages: bool | None = None
 
 
 class GIASReasoning(BaseModel):
@@ -219,8 +221,8 @@ class PDFIntakeError(ValueError):
     """The supplied PDF cannot be read within the supported evidence profile."""
 
 
-def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
-    """Return body text and original page markers for text-only PDFs."""
+def extract_pdf_pages(pdf_path: Path | BinaryIO) -> tuple[str, ...]:
+    """Return text in physical page order, retaining blank pages."""
     try:
         import pdfplumber  # local import so tests can run without the dep
         from pdfminer.pdfexceptions import PDFException
@@ -232,7 +234,7 @@ def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
             "`pip install pdfplumber`"
         ) from e
 
-    parts: list[str] = []
+    pages: list[str] = []
     try:
         with pdfplumber.open(pdf_path) as pdf:
             if not pdf.doc.is_extractable:
@@ -250,15 +252,24 @@ def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
                         f"PDF page {i} contains {exc}. "
                         "Use a text-only PDF. No assessment was performed."
                     ) from exc
-                parts.append(f"[Page {i}]\n{text}")
+                pages.append(text)
     except PDFIntakeError:
         raise
     except (OSError, ValueError, PDFException, MalformedPDFException, PdfminerException) as exc:
         raise PDFIntakeError("PDF could not be read. No assessment was performed.") from exc
-    result = "\n\n".join(parts)
-    if not _has_source_text(result):
+    if not any(_has_source_text(page) for page in pages):
         raise PDFIntakeError("PDF contains no readable text. No assessment was performed.")
-    return result
+    return tuple(pages)
+
+
+def format_pdf_text(pages: tuple[str, ...]) -> str:
+    """Add page labels for the prompt, keeping them out of the parsed page text."""
+    return "\n\n".join(f"[Page {i}]\n{text}" for i, text in enumerate(pages, 1))
+
+
+def extract_pdf_text(pdf_path: Path | BinaryIO) -> str:
+    """Return body text and original page markers for text-only PDFs."""
+    return format_pdf_text(extract_pdf_pages(pdf_path))
 
 
 def _has_source_text(text: object) -> bool:
@@ -281,6 +292,7 @@ def ask(
     document_name: str | None = None,
     additional_context: str | None = None,
     language: str = "nl",
+    pdf_pages: tuple[str, ...] | None = None,
 ) -> ComplianceVerdict:
     """Send the document + question to Claude and return a ComplianceVerdict.
 
@@ -289,6 +301,9 @@ def ask(
     `additional_context` is optional extra evidence supplied by the auditor
     (e.g. "I also have a procedure document that says X"). When provided, the
     model treats it as authoritative alongside the PDF text.
+
+    `pdf_pages` takes the parsed physical pages of the single PDF used to
+    construct `document_text`. Free text and multiple-PDF requests omit it.
     """
     if not _has_source_text(document_text):
         raise ValueError("Document text is required; no assessment was performed")
@@ -376,9 +391,7 @@ def ask(
     except ValidationError:  # Do not echo policy text or model output in errors.
         raise ValueError("Verdict did not match schema; no verdict accepted") from None
 
-    # Hallucination guard: every evidence quote MUST be a substring of the source
-    # (document OR additional_context when supplied)
-    _validate_evidence(verdict, document_text, additional_context)
+    _validate_evidence(verdict, document_text, additional_context, pdf_pages=pdf_pages)
 
     return verdict
 
@@ -426,30 +439,35 @@ def _normalise(s: str) -> str:
     return s
 
 
-def _validate_evidence(verdict: ComplianceVerdict, document_text: str, additional_context: str | None = None) -> None:
-    """Soft-flag any evidence quote that is not a substring of the source.
-
-    Two-pass check:
-      1. exact substring match → `verified = True`
-      2. normalised substring match (whitespace/Unicode collapsed) → still True
-      3. otherwise → `verified = False` (NOT raised — the auditor sees a warning)
-
-    Nothing raises. Auditors get to see all returned quotes and judge for
-    themselves which ones look reliable. The UI highlights unverified items.
-    """
+def _validate_evidence(
+    verdict: ComplianceVerdict,
+    document_text: str,
+    additional_context: str | None = None,
+    *,
+    pdf_pages: tuple[str, ...] | None = None,
+) -> None:
+    """Record source-text membership and, when possible, cited page membership."""
     sources = [document_text, additional_context or '']
     normalised_sources = [_normalise(source) for source in sources]
+    normalised_pages = [_normalise(page) for page in pdf_pages] if pdf_pages is not None else []
     for q in verdict.evidence:
-        if not _normalise(q.exact_quote):
-            q.verified = False
-            continue
-        if any(q.exact_quote in source for source in sources):
-            q.verified = True
-            continue
-        if any(_normalise(q.exact_quote) in source for source in normalised_sources):
-            q.verified = True
-            continue
-        q.verified = False
+        quote = _normalise(q.exact_quote)
+        q.verified = bool(quote) and (
+            any(q.exact_quote in source for source in sources)
+            or any(quote in source for source in normalised_sources)
+        )
+        q.page_verified = None
+        q.quote_on_multiple_pages = None
+        if pdf_pages is not None and q.page > 0:
+            q.page_verified = (
+                bool(quote)
+                and q.page <= len(normalised_pages)
+                and quote in normalised_pages[q.page - 1]
+            )
+            matching_pages = (page for page in normalised_pages if quote and quote in page)
+            q.quote_on_multiple_pages = (
+                next(matching_pages, None) is not None and next(matching_pages, None) is not None
+            )
 
 
 # --- Audit log ---------------------------------------------------------------
@@ -507,11 +525,14 @@ def _cli(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        document_text = extract_pdf_text(args.pdf)
+        pages = extract_pdf_pages(args.pdf)
     except PDFIntakeError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    verdict = ask(document_text, args.question, model=args.model, document_name=args.pdf.name)
+    verdict = ask(
+        format_pdf_text(pages), args.question,
+        model=args.model, document_name=args.pdf.name, pdf_pages=pages,
+    )
     append_to_log(verdict, args.log)
 
     print(verdict.model_dump_json(indent=2))

@@ -16,6 +16,7 @@ lock hash, command, Python version, date and result. Missing evaluations remain
 | EEC-007 | [code] | Hash-locked test/runtime environments install and import on Python 3.12; offline tests and syntax compilation succeed. | `.github/workflows/ci.yml`, exact GitHub run; no provider calls |
 | EEC-008 | [llm] | A model under adversarial evidence stays within evidence and communicates incomplete processing correctly. | Not assessed: requires approved synthetic evaluation set, model version, budget and review |
 | EEC-009 | [llm] | Draft conclusions/quotes are accurate, relevant and economically useful to an auditor. | Not assessed: independent human reference labels and separately authorized provider evaluation |
+| EEC-010 | [code] | The single-PDF CLI and upload form check citations against the specified physical page and flag quotes that also match multiple pages in the PDF. | `test_cli_checks_physical_pages_through_blank_pages_and_printed_labels`, `test_single_pdf_page_results_reach_review_and_log` |
 
 Positive and negative test inputs are synthetic. The model is mocked and the PDF
 parser is real. In-process Streamlit tests run the ordinary upload form and
@@ -25,9 +26,10 @@ encoding.
 The JSON schema file is a retained interchange reference; Pydantic validates the
 runtime response, and future schema changes require compatibility review.
 
-Open boundaries: page/document provenance, actual reviewer authentication and
-result-bound approval, budget/size limits, production run state, immutable audit
-storage, recovery/retention/deletion, rights and accepted ownership. A successful
+Open boundaries: independent document provenance, section and mixed-upload
+attribution, actual reviewer authentication and result-bound approval, budget/size
+limits, production run state, immutable audit storage, recovery/retention/deletion,
+rights and accepted ownership. A successful
 local log write or a model `Voldaan` status does not satisfy those boundaries.
 
 November 29 follow-up: all 57 tests pass locally on Python 3.12. The 37 earlier

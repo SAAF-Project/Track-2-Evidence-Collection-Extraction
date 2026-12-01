@@ -1,6 +1,8 @@
 """Exercise the normal Streamlit upload form with real, generated PDFs."""
+import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -148,3 +150,66 @@ class UploadSessionTest(unittest.TestCase):
         self.start().click().run()
         self.assertEqual(self.log.call_count, 1)
         self.assertIn("[Page 1]\nControl A\n\n[Page 2]\n\n\n[Page 3]\nControl B", self.sources[0])
+
+
+class PageEvidenceDisplayTest(unittest.TestCase):
+    def test_single_pdf_page_results_reach_review_and_log(self):
+        response = {
+            "status": "Voldaan",
+            "confidence": 95,
+            "ai_reasoning": "Synthetic draft",
+            "evidence": [
+                {"exact_quote": "Control B", "page": 3},
+                {"exact_quote": "Control B", "page": 2, "verified": True, "page_verified": True},
+                {"exact_quote": "Shared words", "page": 3},
+            ],
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("compliance_qa.DEFAULT_LOG_PATH", Path(directory) / "audit.jsonl") as log,
+            patch("anthropic.Anthropic") as sdk,
+        ):
+            sdk.return_value.messages.create.side_effect = lambda **kwargs: SimpleNamespace(
+                stop_reason="end_turn",
+                content=[SimpleNamespace(type="text", text=json.dumps(response))],
+            )
+            app = AppTest.from_file(str(APP)).run()
+            app.text_area(key="question_input").input("Which clause applies?").run()
+            app.sidebar.file_uploader[0].set_value(
+                [("policy.pdf", intake_pdf("page-reference"), "application/pdf")],
+            ).run()
+            app.sidebar.button[0].click().run()
+            self.assertFalse(app.exception)
+            labels = [element.value for element in app.markdown]
+            self.assertIn("**📄 Pagina 3** · fysieke pagina geverifieerd", labels)
+            self.assertIn("**📄 Pagina 2** · ⚠️ citaat niet gevonden op opgegeven pagina", labels)
+            self.assertIn(
+                "**📄 Pagina 3** · fysieke pagina geverifieerd · citaat op meerdere fysieke pagina’s",
+                labels,
+            )
+
+            response["evidence"].append({"exact_quote": "Auditor note", "page": 0, "page_verified": True})
+            next(t for t in app.text_area if t.key.startswith("additional_info_text_input")).input(
+                "Auditor note",
+            ).run()
+            next(b for b in app.button if "herbeoordeel" in b.label).click().run()
+            self.assertFalse(app.exception)
+
+            next(u for u in app.file_uploader if u.key and u.key.startswith("extra_files_uploader")).set_value(
+                ("supplement.pdf", policy_pdf("Synthetic supplement"), "application/pdf"),
+            ).run()
+            next(b for b in app.button if "herbeoordeel" in b.label).click().run()
+            self.assertFalse(app.exception)
+            self.assertIn("**📄 Pagina 3** · paginaverwijzing ongecontroleerd",
+                          [element.value for element in app.markdown])
+
+            verdicts = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(
+                [[(q["verified"], q["page_verified"]) for q in verdict["evidence"]] for verdict in verdicts],
+                [[(True, True), (True, False), (True, True)],
+                 [(True, True), (True, False), (True, True), (True, None)],
+                 [(True, None), (True, None), (True, None), (True, None)]],
+            )
+            self.assertTrue(verdicts[0]["evidence"][2]["quote_on_multiple_pages"])
+            self.assertIsNone(verdicts[2]["evidence"][2]["quote_on_multiple_pages"])
+            self.assertEqual(sdk.return_value.messages.create.call_count, 3)

@@ -33,6 +33,12 @@ def intake_pdf(variant: str) -> bytes:
         "unused-resources": [opener],
         "unused-pattern-color": [opener + b" /Pattern cs /Tile scn"],
         "empty-middle": [opener, b"q Q BT ET", opener.replace(b"Control A", b"Control B")],
+        "page-reference": [
+            opener + b" BT /F1 12 Tf 40 125 Td ([Page 3]) Tj 0 -18 Td (First page only) Tj"
+                     b" 0 -18 Td (Shared words) Tj ET",
+            b"q Q BT ET",
+            opener.replace(b"Control A", b"Control B") + b" BT /F1 12 Tf 40 125 Td (Shared words) Tj ET",
+        ],
         "image": [opener + b" q 90 0 0 40 40 65 cm /Picture Do Q"],
         "image-page": [opener, b"q 90 0 0 40 40 65 cm /Picture Do Q"],
         "image-in-form": [opener + b" /Wrapped Do"],

@@ -60,6 +60,18 @@
           },
           "section": {
             "type": ["string", "null"]
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Local normalized text match anywhere in the supplied source text or auditor context."
+          },
+          "page_verified": {
+            "type": ["boolean", "null"],
+            "description": "Local match on the cited physical page of a single parsed PDF. False means no match on that page. Null means the page was not checked."
+          },
+          "quote_on_multiple_pages": {
+            "type": ["boolean", "null"],
+            "description": "Whether matching extracted text occurs on more than one physical page of the single PDF. Null means no physical page check was available."
           }
         }
       }
