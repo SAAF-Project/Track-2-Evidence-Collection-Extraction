@@ -1,5 +1,7 @@
 # SAAF AI Control Assessment
 
+## What it does
+
 Track 2 prototype for extracting draft answers to one audit question from supplied
 policy text/PDFs. The Streamlit interface collects documents, calls the configured
 Anthropic client, shows model-proposed status and quotations, and lets a local
@@ -53,7 +55,7 @@ rules, form appearances or other unsupported graphics. The check bounds the
 supported content. It does not establish visual fidelity, validate all PDF
 encodings or compare the extracted words against a separate rendering.
 
-## Reproducible offline tests
+## Install and run offline
 
 Python 3.12 is the tested interpreter. The backend suite retains the existing
 57 cases and adds generated digital and mixed-content PDFs. The actual PDF
@@ -62,6 +64,17 @@ Cases cover blank pages, printed page labels, incorrect and repeated page
 references, painted versus unused resources, source replacement, a mixed
 selection, supplemental uploads and explicit model selection. Model calls use
 local stand-ins and synthetic data.
+
+To exercise the CLI and the local Streamlit upload route with the runtime
+lock, install `requirements.txt` with hashes and run the existing unittest
+suite. The tests use generated PDFs and simulated model responses.
+
+```bash
+python -m pip install --require-hashes -r requirements.txt
+python -m unittest discover -s tests -p 'runtime_*.py'
+```
+
+For the broader backend suite, use the test lock in a separate environment:
 
 ```bash
 python3.12 -m venv .venv
