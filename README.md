@@ -86,9 +86,10 @@ python -m pytest tests/ -q
 
 [Audit criteria](AUDIT-CRITERIA.md) map stable IDs to these checks. CI tests each
 PR with read-only GitHub permissions and pinned Actions. A separate dependency
-job installs the complete runtime and imports its SDK/UI modules without calling
-them. Test success is synthetic/local evidence, not customer acceptance or a
-model-quality evaluation.
+job installs the full runtime, checks SDK and UI imports, and runs the CLI
+schema and in-process Streamlit PDF intake tests with synthetic input and
+mocked model calls. The tests cover local workflows. Customer acceptance and
+model-quality evaluation are separate.
 
 `requirements.in` and `requirements-test.in` are the reviewed direct inputs;
 the `.txt` files contain the resolved exact versions and hashes. Regenerate with
