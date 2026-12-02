@@ -18,6 +18,7 @@ and live model quality remain open.
 | EEC-009 | [llm] | Draft conclusions/quotes are accurate, relevant and economically useful to an auditor. | Not assessed: independent human reference labels and separately authorized provider evaluation |
 | EEC-010 | [code] | The single-PDF CLI and Streamlit routes check extracted text on the cited physical PDF page. See the page-result meanings below. | `test_cli_checks_physical_pages_through_blank_pages_and_printed_labels` in [CLI tests](tests/runtime_cli_schema.py), `test_single_pdf_page_results_reach_review_and_log` in [Streamlit tests](tests/runtime_upload_ui.py) |
 | EEC-011 | [code] | CLI/API overrides take precedence over `SAAF_TRACK2_MODEL`. Streamlit reads the environment for initial assessment and reassessment. A missing or blank selected ID stops a new assessment before SDK construction and verdict logging. The configured ID reaches the SDK and verdict unchanged. Historical results retain their recorded IDs during local review. | [CLI/API tests](tests/runtime_cli_schema.py) and [Streamlit tests](tests/runtime_upload_ui.py) with stubbed SDK and temporary JSONL writes |
+| EEC-012 | [code] | The optional CLI ZIP binds the exact PDF snapshot used for physical-page validation to the serialized verdict. A failed assessment creates no package and an existing destination is preserved. | `tests/test_bound_export.py` (real synthetic PDF, CLI and mocked provider) |
 
 ### Reading the physical-page fields
 
