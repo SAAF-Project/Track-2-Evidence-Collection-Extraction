@@ -96,6 +96,45 @@ the `.txt` files contain the resolved exact versions and hashes. Regenerate with
 Python 3.12 and `pip-tools==7.5.2`, then run both installs and tests before adopting
 changes. Hashes verify downloaded artifacts, not their security or legal fitness.
 
+## Review restore-test evidence from approved exports
+
+Use the separate, offline `restore_evidence.py` command to assess a restore test
+from two UTF-8 CSV snapshots. It uses only Python's standard library and runs
+without model or network configuration on the supported Linux and macOS paths.
+
+- Backup export columns in order are `job_id,system_id,finished_on,result`.
+- Restore export columns in order are `test_id,job_id,system_id,finished_on,result`.
+- Dates use `YYYY-MM-DD` and results are `passed` or `failed`. The reviewed JSON
+  scope identifies one system, the assessment date, the expected cadence and
+  policy reference, and the SHA-256 of both exact CSVs. An optional review
+  identifies the exact restore test, both export hashes, its decision and a
+  review reference. Supply the trusted scope digest recorded at review separately.
+
+Run the fictional example from the repository root:
+
+```bash
+python restore_evidence.py \
+  --scope tests/fixtures/restore-evidence/scope.json \
+  --scope-sha256 db996a05b7771b2df13a8a0e2de7343a29d953b38f8c71af1830a606c11c9a42 \
+  --backups tests/fixtures/restore-evidence/backup.csv \
+  --restores tests/fixtures/restore-evidence/restore.csv
+```
+
+Exit `0` yields `supports_review` for the latest in-cadence, successful and
+accepted restore test of the selected system. Exit `1` yields `review_required`,
+including when the export records only a successful backup or when the latest
+restore review is missing. Exit `2` rejects conflicting or unreadable inputs
+without an assessment. Keep the scope, exports and JSON result together. The
+operator establishes export completeness, source authority and reviewer authority
+before relying on the result. The command performs no restore and grants no
+approval. General PDF extraction and model-based assessment retain their own
+contract.
+
+This AI-assisted follow-up to [izzetp's backup and recovery plan](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-4/izzetp-backup-recovery-evidence-checker.md)
+was prepared for the SAAF symposium on 8 December 2026. Thank you to izzetp for the
+original plan and Edwin for the Evidence Collection agent. The addition was
+prepared without prior individual coordination.
+
 ## Optional local UI / live model use
 
 A live request can incur charges and sends the supplied material to the configured
