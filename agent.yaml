@@ -9,8 +9,17 @@ description: Local prototype that drafts source-linked answers to one audit ques
 tags: [evidence, pdf, human-review, prototype]
 depends_on: []
 mandate:
-  purpose: Produce draft assessments for human source review without treating model output as human approval or authoritative execution metadata.
-  allowed_tools: [extract_digital_pdf_text, call_configured_anthropic_client, validate_verdict, compare_quote_text, append_local_log, publish_requested_bound_export]
+  purpose: >-
+    Produce draft assessments for human source review. The separate offline
+    restore-evidence command evaluates approved export snapshots against a reviewed scope.
+  allowed_tools:
+    - extract_digital_pdf_text
+    - call_configured_anthropic_client
+    - validate_verdict
+    - compare_quote_text
+    - append_local_log
+    - publish_requested_bound_export
+    - assess_approved_restore_evidence_offline
   forbidden_actions:
     - action: change_own_config
       rationale: Mandate, prompts and dependency/provider configuration require separate review.
@@ -22,8 +31,20 @@ mandate:
       rationale: This local prototype has no independent assurance or authenticated reviewer boundary.
     - action: automatically_switch_provider_or_retry_uncertain_results
       rationale: Provider changes need explicit processing authorization and SDK retries are disabled.
-  trusted_inputs: [caller_question, caller_source_names, reviewed_application_configuration]
-  human_approval_required_for: [live provider spend and processing scope, production deployment, final assessment use]
+    - action: initiate_restore_or_authorize_restore_evidence
+      rationale: The offline command reads export snapshots. Source selection and review authority belong to the operator.
+  trusted_inputs:
+    - caller_question
+    - caller_source_names
+    - reviewed_application_configuration
+    - reviewed_restore_scope_and_separately_trusted_sha256
+    - backup_and_restore_csv_bound_to_reviewed_scope
+  human_approval_required_for:
+    - live provider spend and processing scope
+    - production deployment
+    - final assessment use
+    - restore export source and population completeness
+    - restore reviewer authority and acceptance of the result for use
   evidence_policy: >-
     Record source and code revisions separately from the requested model ID,
     which comes from explicit configuration. Treat verified as a match in the
@@ -36,5 +57,9 @@ mandate:
     The JSONL log is owner-readable after append and the owner can alter it.
     An explicit new destination can receive the PDF and verdict digests.
     The local receipt does not authenticate the producer or reviewer.
+    The offline command binds the scope and both CSV snapshots to their hashes.
+    A successful backup alone or an unreviewed restore leaves review required.
+    A supports_review result records the supplied decision and the bound
+    evidence for operator review. Export creation is external to this CLI.
     Live provider evaluation, software licence, source-use rights and accepted
     ownership remain open.
