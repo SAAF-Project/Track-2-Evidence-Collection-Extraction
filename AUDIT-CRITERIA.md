@@ -49,7 +49,7 @@ Future schema changes require compatibility review.
 Open boundaries include independent document provenance, section and mixed-upload
 attribution, authenticated and result-bound approval, budget and size limits,
 production run state, immutable audit storage, recovery, retention and deletion.
-See [LICENSE](LICENSE) for the scope of the MIT grant. Source-use rights and accepted ownership remain open.
+See [LICENSE](LICENSE) for the MIT terms and [NOTICE.md](NOTICE.md) for their scope. Source-use rights and accepted ownership remain open.
 Provider availability, account entitlement, endpoint and processing region
 approval, authorized data and spend, and live model quality all require
 separate evidence.

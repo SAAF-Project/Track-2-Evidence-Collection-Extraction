@@ -207,7 +207,7 @@ result, independent source identity and section checks, source attribution withi
 a combined upload, input size/budget enforcement, durable run and retry
 reconciliation, tenant isolation and evaluated model/injection resilience.
 See [agent.yaml](agent.yaml) for the descriptive mandate (`confirmed: false`).
-The [MIT licence](LICENSE) covers Mathijs Schouten’s own contributions. Other authors retain their rights.
+SAAF uses the [MIT licence](LICENSE) for its original work. See [coverage and exceptions](NOTICE.md) for the contributions covered here. Other authors retain their rights.
 The former community licence reference grants no further rights. Maintenance ownership remains open.
 
 ## Contribution and recovery note
