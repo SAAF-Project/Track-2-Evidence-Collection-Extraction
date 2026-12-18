@@ -207,8 +207,8 @@ result, independent source identity and section checks, source attribution withi
 a combined upload, input size/budget enforcement, durable run and retry
 reconciliation, tenant isolation and evaluated model/injection resilience.
 See [agent.yaml](agent.yaml) for the descriptive mandate (`confirmed: false`).
-No licence file or accepted maintainer is present; the former README reference to
-a parent/community licence does not by itself establish rights for this repo.
+The [MIT licence](LICENSE) covers Mathijs Schouten’s own contributions. Other authors retain their rights.
+The former community licence reference grants no further rights. Maintenance ownership remains open.
 
 ## Contribution and recovery note
 
